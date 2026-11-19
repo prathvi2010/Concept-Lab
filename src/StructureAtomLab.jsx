@@ -32,6 +32,12 @@ const MODEL_STEPS = [
     takeaway: 'The atom is mostly empty space, with positive charge and most of its mass concentrated in a tiny nucleus.'
   },
   {
+    id: 'oil-drop',
+    label: 'Millikan',
+    title: 'Millikan: measuring the electron charge',
+    summary: 'Millikan observed tiny charged oil drops between two plates. By tuning the voltage until a drop hovered, he balanced its electric force against gravity.',
+    takeaway: 'Repeated measurements showed that every drop carried a whole-number multiple of the same elementary charge: e ≈ 1.602 × 10⁻¹⁹ C.'
+  },  {
     id: 'bohr',
     label: 'Bohr',
     title: 'Bohr: electrons have allowed energies',
@@ -99,7 +105,7 @@ function ParticleAtom3D() {
 
   return (
     <g className="particle-3d-scene" role="img" aria-label="Rotatable three-dimensional schematic of an atom showing a nucleus made of protons and neutrons, with electrons around it" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
-      <text x="28" y="27" className="particle-hint-svg">DRAG TO ROTATE � ATOM NOT TO SCALE</text>
+      <text x="28" y="27" className="particle-hint-svg">DRAG TO ROTATE � ATOM NOT TO SCALE</text>
       <defs>
         <radialGradient id="proton3d" cx="30%" cy="25%"><stop stopColor="#fff0bc"/><stop offset=".3" stopColor="#ffbc69"/><stop offset="1" stopColor="#bb542e"/></radialGradient>
         <radialGradient id="neutron3d" cx="30%" cy="25%"><stop stopColor="#d9e8ff"/><stop offset=".3" stopColor="#839dc7"/><stop offset="1" stopColor="#384d77"/></radialGradient>
@@ -115,7 +121,7 @@ function ParticleAtom3D() {
       <path d={`M 176 98 L 250 123 L ${electrons[0].x} ${electrons[0].y}`} className="atom-leader"/><text x="88" y="91" className="atom-callout">ELECTRON</text><text x="88" y="109" className="atom-callout-sub">negative charge (e-)</text>
       <path d="M 563 93 L 529 119 L 505 143" className="atom-leader"/><text x="565" y="83" className="atom-callout">NUCLEUS</text><text x="565" y="101" className="atom-callout-sub">protons + neutrons</text>
       <path d={`M 573 304 L 537 278 L ${protonTarget.x} ${protonTarget.y}`} className="atom-leader"/><text x="578" y="309" className="atom-callout">PROTON</text><text x="578" y="327" className="atom-callout-sub">positive charge (p+)</text>
-      <path d={`M 182 302 L 257 277 L ${neutronTarget.x} ${neutronTarget.y}`} className="atom-leader"/><text x="88" y="310" className="atom-callout">NEUTRON</text><text x="88" y="328" className="atom-callout-sub">no charge (n�)</text>
+      <path d={`M 182 302 L 257 277 L ${neutronTarget.x} ${neutronTarget.y}`} className="atom-leader"/><text x="88" y="310" className="atom-callout">NEUTRON</text><text x="88" y="328" className="atom-callout-sub">no charge (n�)</text>
       <circle cx="369" cy="355" r="7" fill="url(#proton3d)"/><text x="382" y="359" className="atom-legend">proton</text><circle cx="453" cy="355" r="7" fill="url(#neutron3d)"/><text x="466" y="359" className="atom-legend">neutron</text>
     </g>
   );
@@ -148,7 +154,7 @@ function ThomsonAtom3D() {
 
   return (
     <g className="particle-3d-scene" role="img" aria-label="Rotatable three-dimensional Thomson plum-pudding model, with electrons embedded in diffuse positive charge" onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={() => { drag.current = null; }} onPointerCancel={() => { drag.current = null; }}>
-      <text x="28" y="27" className="particle-hint-svg">DRAG TO ROTATE � HISTORICAL MODEL</text>
+      <text x="28" y="27" className="particle-hint-svg">DRAG TO ROTATE � HISTORICAL MODEL</text>
       <defs>
         <radialGradient id="thomsonSphere" cx="34%" cy="27%"><stop stopColor="#fff0c4" stopOpacity=".95"/><stop offset=".45" stopColor="#ffbd78" stopOpacity=".84"/><stop offset="1" stopColor="#c3653d" stopOpacity=".92"/></radialGradient>
         <radialGradient id="thomsonElectron" cx="30%" cy="25%"><stop stopColor="#ffffff"/><stop offset=".4" stopColor="#91fff0"/><stop offset="1" stopColor="#159b9a"/></radialGradient>
@@ -292,7 +298,7 @@ function VisualizeAtom() {
           </button>
         ))}
       </nav>
-      {current.id === 'quantum' ? <QuantumOrbitalLab /> : <AtomModelScene model={current.id} bohrLevel={bohrLevel} bohrFromLevel={bohrFromLevel} bohrChange={bohrChange} />}
+      {current.id === 'quantum' ? <QuantumOrbitalLab /> : current.id === 'oil-drop' ? <OilDropVisualization /> : <AtomModelScene model={current.id} bohrLevel={bohrLevel} bohrFromLevel={bohrFromLevel} bohrChange={bohrChange} />}
       {current.id === 'bohr' && (
         <div className="bohr-interaction">
           <div className="bohr-status"><span className="atom-eyebrow">HYDROGEN ELECTRON</span><h3>Now at n = {bohrLevel} <small>({bohrLevel === 1 ? 'ground state' : 'excited state'})</small></h3>
@@ -373,6 +379,63 @@ function AtomBuilder() {
   );
 }
 
+
+function OilDropVisualization() {
+  const [voltage, setVoltage] = useState(150);
+  const [dropCount, setDropCount] = useState(1);
+  const gap = 0.005;
+  const charge = 1.602176634e-19;
+  const mass = 0.49e-15;
+  const weight = mass * 9.81;
+  const field = voltage / gap;
+  const electricForce = dropCount * charge * field;
+  const ratio = electricForce / weight;
+  const suspended = Math.abs(ratio - 1) < 0.035;
+  const motion = suspended ? 'balanced' : ratio > 1 ? 'up' : 'down';
+  const balanceVoltage = (weight * gap / (dropCount * charge)).toFixed(0);
+
+  return (
+    <section className="oil-visualization" aria-label="Millikan oil drop experiment visualization">
+      <header className="oil-visualization-heading"><div><span className="atom-eyebrow">EXPERIMENTAL EVIDENCE / 1909</span><h3>How Millikan measured the electron</h3><p>Charge the oil drops, then tune the voltage until one hangs in place.</p></div><span className="oil-history-tag">MILLIKAN OIL DROP</span></header>
+      <div className="oil-visualization-grid">
+        <div className="oil-apparatus-card">
+          <svg viewBox="0 0 760 430" role="img" aria-label={`Millikan apparatus. A ${dropCount}e negatively charged oil drop is ${suspended ? 'suspended' : motion === 'up' ? 'rising' : 'falling'} between horizontal plates.`}>
+            <defs>
+              <linearGradient id="oilChamber" x1="0" x2="1" y1="0" y2="1"><stop stopColor="#1a2034"/><stop offset="1" stopColor="#0c1220"/></linearGradient>
+              <radialGradient id="millikanDrop" cx="30%" cy="25%"><stop stopColor="#fff6d5"/><stop offset=".42" stopColor="#ffcf7b"/><stop offset="1" stopColor="#bd633d"/></radialGradient>
+              <marker id="millikanArrowMint" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9z" fill="#74dfd0"/></marker>
+              <marker id="millikanArrowGold" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9z" fill="#ffbd68"/></marker>
+              <filter id="millikanGlow"><feGaussianBlur stdDeviation="8" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+            </defs>
+            <rect x="24" y="24" width="712" height="382" rx="18" fill="url(#oilChamber)" stroke="#ffffff18"/>
+            <text x="52" y="58" className="oil-svg-kicker">OBSERVATION CHAMBER</text>
+            <path d="M383 67v42" stroke="#9ca6bc" strokeWidth="8" strokeLinecap="round"/><path d="M365 112h36l-7 20h-22z" fill="#59627a" stroke="#b0bad0"/>
+            <text x="424" y="88" className="oil-svg-label">fine spray of oil</text><path d="M415 92l-22 23" className="oil-svg-leader"/>
+            {[0,1,2,3,4,5,6].map((i) => <circle key={i} cx={374 + (i % 3) * 9} cy={144 + Math.floor(i / 3) * 14} r={i === 3 ? 3 : 2} className="oil-mist"/>)}
+            <rect x="255" y="164" width="250" height="18" rx="5" className="oil-plate positive"/><rect x="255" y="304" width="250" height="18" rx="5" className="oil-plate negative"/>
+            <text x="245" y="178" textAnchor="end" className="oil-plate-label">+ plate</text><text x="245" y="318" textAnchor="end" className="oil-plate-label">− plate</text>
+            <path d="M291 194v105" className="oil-field-vector" markerEnd="url(#millikanArrowMint)"/><text x="269" y="250" textAnchor="end" className="oil-vector-label">E</text>
+            <path d="M469 282v-74" className="oil-force-vector electric" markerEnd="url(#millikanArrowMint)"/><text x="486" y="242" className="oil-vector-label">electric force qE</text>
+            <path d="M469 200v76" className="oil-force-vector gravity" markerEnd="url(#millikanArrowGold)"/><text x="486" y="278" className="oil-vector-label">weight mg</text>
+            <g className={`millikan-droplet ${motion}`}><circle cx="380" cy="244" r="15" fill="url(#millikanDrop)" stroke="#fff0c4" strokeWidth="1.5" filter="url(#millikanGlow)"/><text x="380" y="248" textAnchor="middle" className="oil-charge-mark">−</text></g>
+            <path d="M380 283v36" stroke="#a78bfa" strokeDasharray="3 4"/><text x="380" y="344" textAnchor="middle" className="oil-svg-label">charged drop: −{dropCount}e</text>
+            <g transform="translate(67 220)"><rect width="118" height="86" rx="9" fill="#131a2c" stroke="#ffffff20"/><circle cx="27" cy="43" r="13" fill="none" stroke="#8de2d3" strokeWidth="3"/><path d="M39 43h50" stroke="#8de2d3" strokeWidth="3"/><text x="59" y="67" textAnchor="middle" className="oil-instrument-label">VIEWING SCOPE</text></g>
+            <text x="380" y="385" textAnchor="middle" className="oil-scale-note">Diagram is schematic; drop and apparatus are not to scale.</text>
+          </svg>
+          <div className={`oil-motion-status ${motion}`} aria-live="polite"><span className="oil-status-dot"/><div><strong>{suspended ? 'Drop suspended' : motion === 'up' ? 'Drop rises' : 'Drop falls'}</strong><small>{suspended ? 'qE = mg · forces balance' : motion === 'up' ? 'qE > mg · electric force wins' : 'qE < mg · gravity wins'}</small></div><b>{suspended ? 'BALANCED' : motion === 'up' ? 'UPWARD' : 'DOWNWARD'}</b></div>
+        </div>
+        <aside className="oil-measurement-card">
+          <span className="atom-eyebrow">TRY THE MEASUREMENT</span>
+          <div className="particle-control"><label htmlFor="oil-voltage">Voltage across plates <b>{voltage} V</b></label><input id="oil-voltage" type="range" min="0" max="300" step="1" value={voltage} onChange={(event) => setVoltage(Number(event.target.value))}/><small>Plate separation is 5 mm. Raising voltage strengthens the electric field.</small></div>
+          <div className="particle-control"><label htmlFor="oil-charge">Drop charge <b>−{dropCount}e</b></label><input id="oil-charge" type="range" min="1" max="5" step="1" value={dropCount} onChange={(event) => setDropCount(Number(event.target.value))}/><small>Each drop has a whole-number multiple of the elementary charge.</small></div>
+          <div className="oil-live-values"><div><span>Electric field</span><b>{field.toLocaleString()} V/m</b></div><div><span>Electric force qE</span><b>{(electricForce * 1e15).toFixed(2)} × 10⁻¹⁵ N</b></div><div><span>Weight mg</span><b>{(weight * 1e15).toFixed(2)} × 10⁻¹⁵ N</b></div></div>
+          <div className="oil-balance-hint"><span>For this drop, try about</span><strong>{balanceVoltage} V</strong><small>to make it hover</small></div>
+          <p className="oil-conclusion"><strong>The key discovery</strong> Drops had different charges, but each measured charge was an integer multiple of e. Millikan used this pattern to estimate the electron’s charge.</p>
+        </aside>
+      </div>
+    </section>
+  );
+}
 function DeferredAtomTab({ mode }) {
   const isPractice = mode === 'practice';
   return (
@@ -382,6 +445,7 @@ function DeferredAtomTab({ mode }) {
 
 export default function StructureAtomLab() {
   const [mode, setMode] = useState('visualize');
+
   const modes = [['visualize', 'Visualize'], ['experiment', 'Experiment'], ['practice', 'Practice'], ['doubts', 'Ask a doubt']];
 
   return (

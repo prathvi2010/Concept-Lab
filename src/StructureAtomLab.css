@@ -235,3 +235,52 @@
 .level-button { min-width: 88px; }
 .level-button small { display: block; margin-top: 4px; color: inherit; font-size: 9px; opacity: .8; }
 @media (max-width: 700px) { .bohr-interaction { grid-template-columns: 1fr; } .bohr-formula { grid-column: auto; } .level-buttons { width: 100%; } .level-button { flex: 1; min-width: 0; } }
+
+/* Millikan experiment visualization */
+.oil-visualization { display: grid; gap: 14px; }
+.oil-visualization-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; }
+.oil-visualization-heading h3 { margin: 7px 0; color: #f4f1ff; font: 700 clamp(18px, 2.5vw, 24px) 'Space Grotesk', sans-serif; }
+.oil-visualization-heading p { margin: 0; color: #a5a8b5; font-size: 12px; line-height: 1.6; }
+.oil-history-tag { padding: 8px 10px; border: 1px solid #ffbd6844; border-radius: 20px; color: #ffcf83; background: #ffbd680d; font-size: 9px; font-weight: 800; letter-spacing: .8px; white-space: nowrap; }
+.oil-visualization-grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(250px, .8fr); gap: 14px; align-items: stretch; }
+.oil-apparatus-card, .oil-measurement-card { min-width: 0; padding: 15px; border: 1px solid #ffffff16; border-radius: 13px; background: #13182a; }
+.oil-apparatus-card svg { display: block; width: 100%; height: auto; }
+.oil-svg-kicker { fill: #bcb0ff; font-size: 10px; font-weight: 800; letter-spacing: 1.3px; }
+.oil-svg-label, .oil-plate-label { fill: #c8ccda; font-size: 11px; }
+.oil-svg-leader { fill: none; stroke: #8790a6; stroke-width: 1; }
+.oil-mist { fill: #8de2d3; opacity: .72; }
+.oil-plate.positive { fill: #ffbd68; stroke: #ffe0af; stroke-width: 1; }
+.oil-plate.negative { fill: #8c83c7; stroke: #c8c0ff; stroke-width: 1; }
+.oil-plate-label { fill: #f0eaff; font-weight: 700; }
+.oil-field-vector { stroke: #74dfd0; stroke-width: 2; stroke-dasharray: 5 5; opacity: .8; }
+.oil-force-vector { stroke-width: 3; }
+.oil-force-vector.electric { stroke: #74dfd0; }
+.oil-force-vector.gravity { stroke: #ffbd68; }
+.oil-vector-label { fill: #e3e0ef; font-size: 10px; font-weight: 700; }
+.millikan-droplet { transform-box: view-box; transform-origin: 380px 244px; }
+.millikan-droplet.up { animation: oil-rise 1.5s ease-in-out infinite alternate; }
+.millikan-droplet.down { animation: oil-fall 1.5s ease-in-out infinite alternate; }
+.millikan-droplet.balanced { animation: oil-hover 2.2s ease-in-out infinite; }
+.oil-charge-mark { fill: #67492d; font-size: 13px; font-weight: 900; }
+.oil-instrument-label { fill: #aeb5c9; font-size: 8px; font-weight: 700; letter-spacing: .5px; }
+.oil-scale-note { fill: #858ca0; font-size: 9px; }
+.oil-motion-status { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1px solid #ffffff16; border-radius: 9px; background: #0e1323; }
+.oil-status-dot { width: 9px; height: 9px; border-radius: 50%; background: #ffbd68; box-shadow: 0 0 9px currentColor; }
+.oil-motion-status.balanced .oil-status-dot { background: #74dfd0; }
+.oil-motion-status.up .oil-status-dot { background: #74dfd0; }
+.oil-motion-status > div { display: grid; gap: 3px; flex: 1; }
+.oil-motion-status strong { color: #f4f1ff; font-size: 11px; }
+.oil-motion-status small { color: #a5a8b5; font-size: 9px; }
+.oil-motion-status > b { color: #a9e8df; font-size: 8px; letter-spacing: .8px; }
+.oil-measurement-card { display: flex; flex-direction: column; gap: 15px; }
+.oil-live-values { display: grid; gap: 7px; }
+.oil-live-values div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 9px; border: 1px solid #ffffff12; border-radius: 8px; background: #0e1323; }
+.oil-live-values span { color: #9298ab; font-size: 9px; }
+.oil-live-values b { color: #d4c9ff; font-size: 10px; font-variant-numeric: tabular-nums; text-align: right; }
+.oil-balance-hint { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px; padding: 10px; border-left: 2px solid #74dfd0; background: #74dfd00b; }
+.oil-balance-hint span, .oil-balance-hint small { color: #a5a8b5; font-size: 9px; }
+.oil-balance-hint strong { color: #9ceadc; font-size: 14px; }
+.oil-conclusion { margin: 0; padding-top: 12px; border-top: 1px solid #ffffff14; color: #aeb2c1; font-size: 10px; line-height: 1.65; }
+.oil-conclusion strong { display: block; margin-bottom: 4px; color: #ffcf83; font-size: 11px; }
+@media (max-width: 800px) { .oil-visualization-grid { grid-template-columns: 1fr; } }
+@media (max-width: 600px) { .oil-visualization-heading { flex-direction: column; } .oil-apparatus-card, .oil-measurement-card { padding: 10px; } .oil-svg-label, .oil-plate-label { font-size: 13px; } .oil-vector-label { font-size: 12px; } }
