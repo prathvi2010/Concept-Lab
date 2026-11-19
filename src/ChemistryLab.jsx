@@ -76,7 +76,7 @@ function ParticleView({ temperature, phase, waterlineHeight, waterFill, motionPr
     <section className="particle-panel" aria-label="Temperature-controlled particle simulation">
       <div className="particle-panel-top">
         <div><span className="chemistry-small-label">PARTICLE VIEW</span><strong>{phase}</strong></div>
-        <span className="temperature-readout">{temperature} 캜</span>
+        <span className="temperature-readout">{temperature} 째C</span>
       </div>
       <div className={`beaker-scene phase-${phase.toLowerCase()}`}>
         <div className="beaker-glass">
@@ -289,7 +289,7 @@ export default function ChemistryLab() {
             <aside className="chemistry-controls">
               <span className="chemistry-small-label">EXPERIMENT CONTROLS</span>
               <label htmlFor="water-temperature">Water temperature</label>
-              <strong className="control-temperature">{temperature} 캜</strong>
+              <strong className="control-temperature">{temperature} 째C</strong>
               <input
                 id="water-temperature"
                 type="range"
@@ -300,11 +300,11 @@ export default function ChemistryLab() {
                 onChange={(event) => setTemperature(Number(event.target.value))}
                 aria-describedby="temperature-hint"
               />
-              <div className="temperature-limits"><span>-20 캜</span><span>0 캜</span><span>100 캜</span><span>120 캜</span></div>
+              <div className="temperature-limits"><span>-20 째C</span><span>0 째C</span><span>100 째C</span><span>120 째C</span></div>
               <p id="temperature-hint">Move one degree at a time to inspect the phase changes.</p>
               <div className="transition-note">
                 <span>WATER PHASE POINTS</span>
-                <p>At normal atmospheric pressure, water melts at 0 캜 and boils at 100 캜.</p>
+                <p>At normal atmospheric pressure, water melts at 0 째C and boils at 100 째C.</p>
               </div>
             </aside>
           </div>

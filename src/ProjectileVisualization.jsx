@@ -101,13 +101,13 @@ export default function ProjectileVisualization() {
           <h2 id="visualize-title">See how a projectile moves</h2>
           <p>Follow one launch and watch horizontal motion and gravity work together.</p>
         </div>
-        <span className="visualize-preset">45° launch · 25 m/s · no air resistance</span>
+        <span className="visualize-preset">45Â° launch Â· 25 m/s Â· no air resistance</span>
       </header>
 
       <div className="visualize-stage">
         <div className="visualize-stage-top">
           <span className="visualize-phase"><i />{phase}</span>
-          <span>Gravity: {GRAVITY.toFixed(2)} m/s² downward</span>
+          <span>Gravity: {GRAVITY.toFixed(2)} m/sÂ² downward</span>
         </div>
         <div className="visualize-graphic">
           <svg viewBox="0 0 800 330" role="img" aria-label={`Projectile is ${phase.toLowerCase()}; horizontal velocity stays constant while gravity changes vertical velocity`}>
@@ -145,7 +145,7 @@ export default function ProjectileVisualization() {
             <text x={PLOT.left + PLOT.width} y="293" textAnchor="end" className="visualize-axis-label">Landing</text>
             <text x="407" y="322" textAnchor="middle" className="visualize-axis-title">Horizontal distance</text>
             <text x="18" y="78" className="visualize-axis-title" transform="rotate(-90 18 78)">Height</text>
-            <text x={getPosition(apexTime).x} y={getPosition(apexTime).y - 14} textAnchor="middle" className="visualize-apex-label">APEX · Vy = 0</text>
+            <text x={getPosition(apexTime).x} y={getPosition(apexTime).y - 14} textAnchor="middle" className="visualize-apex-label">APEX Â· Vy = 0</text>
             <line x1={projectile.x} y1={projectile.y} x2={horizontalEnd.x} y2={horizontalEnd.y} className="visualize-vector horizontal" markerEnd="url(#lessonArrowX)" />
             {Math.abs(verticalVelocity) > 0.4 && <line x1={projectile.x} y1={projectile.y} x2={verticalEnd.x} y2={verticalEnd.y} className="visualize-vector vertical" markerEnd="url(#lessonArrowY)" />}
             <line x1={projectile.x + 12} y1={projectile.y + 7} x2={gravityEnd.x + 12} y2={gravityEnd.y} className="visualize-vector gravity" markerEnd="url(#lessonArrowY)" />

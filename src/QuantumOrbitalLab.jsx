@@ -206,7 +206,7 @@ export default function QuantumOrbitalLab() {
             {projectedCloud.map((point) => <circle key={point.key} cx={point.x} cy={point.y} r="2.1" opacity={point.opacity} className={`orbital-cloud-point phase-${point.phase}`}/>)}
             <circle cx={center.x} cy={center.y} r="11" fill="url(#orbitalNucleus)" className="quantum-nucleus"/>
           </svg>
-          <div className="quantum-drag-hint">DRAG TO ROTATE <span>•</span> NUCLEUS AT CENTER</div>
+          <div className="quantum-drag-hint">DRAG TO ROTATE <span>â€¢</span> NUCLEUS AT CENTER</div>
         </div>
         <aside className="quantum-control-panel">
           <span className="atom-eyebrow">MODEL CONTROLS</span>
