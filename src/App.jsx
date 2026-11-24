@@ -1,31 +1,31 @@
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import './App.css';
 import ProjectileExperiment from "./ProjectileExperiment";
 import ProjectileVisualization from "./ProjectileVisualization";
 import ChemistryLab from "./ChemistryLab";
 import StructureAtomLab from "./StructureAtomLab";
+import Account from './Account';
+import ClassPicker from './ClassPicker';
+import TopicSearch from './TopicSearch';
+import { classes, labs, orderClass11Labs } from './labCatalog';
+import TrigonometryLab from './TrigonometryLab';
+import BinaryLab from './BinaryLab';
+import NcertLab from './NcertLab';
+import { useAuthSession } from './useAuthSession';
 
-const subjects = [
-  { name: 'Physics', icon: '⚛', description: 'Explore the laws of motion, energy, electricity and the universe.', topics: 4 },
-  { name: 'Chemistry', icon: '🧪', description: 'Explore atoms, molecules, reactions and materials.', topics: 4 },
-  { name: 'Mathematics', icon: '∑', description: 'Visualize mathematical ideas and solve challenging problems.', topics: 4 },
-  { name: 'Technology', icon: '⌘', description: 'Explore computing, electronics and emerging technology.', topics: 4 }
-];
+function readRoute() {
+  const query = new URLSearchParams(window.location.search);
+  const grade = classes.find(item => String(item.grade) === query.get('class'))?.grade;
+  if (query.has('account')) return { page: 'account', grade };
+  if (query.has('about')) return { page: 'about', grade };
+  const search = query.get('q') ?? '';
+  if (!grade || query.has('choose')) return { page: 'home', grade, search };
+  const lab = labs.find(item => item.id === query.get('lab') && item.grades.includes(grade));
+  const subject = labs.find(item => item.subject === query.get('subject') && item.grades.includes(grade))?.subject;
+  return { page: lab?.id ?? (subject ? 'topics' : 'catalog'), grade, search, subject: lab?.subject ?? subject };
+}
 
-const physicsTopics = [
-  { name: 'Mechanics', description: 'Motion, forces, energy and momentum.', icon: '◉', active: true },
-  { name: 'Waves & Sound', description: 'Vibrations, wave motion and sound.', icon: '〰' },
-  { name: 'Optics', description: 'Light, mirrors, lenses and refraction.', icon: '✧' },
-  { name: 'Electricity', description: 'Electric charges, circuits and magnetism.', icon: 'ϟ' }
-];
-
-const chemistryTopics = [
-  { name: 'Structure of the Atom', description: 'Build the foundations: subatomic particles, atomic models, isotopes and ions.', icon: 'Z', active: true },
-  { name: 'States of Matter', description: 'Heat water and observe how particle motion changes between solid, liquid and gas.', icon: 'H2O', active: true },
-  { name: 'Chemical Reactions', description: 'See how substances change into new substances.', icon: 'Rx', active: false },
-  { name: 'Acids & Bases', description: 'Explore the properties of acids, bases and indicators.', icon: 'pH', active: false }
-];
 const questions = [
   {
     question: 'A projectile is launched at 45° with a fixed initial speed. What happens to its horizontal range if air resistance is ignored?',
@@ -60,8 +60,39 @@ const questions = [
 ];
 
 function App() {
-  const [page, setPage] = useState('home');
-  const [subject, setSubject] = useState('Physics');
+  const [{ page, grade, search = '', subject }, setRoute] = useState(readRoute);
+  const session = useAuthSession();
+  const [recoveryMode, setRecoveryMode] = useState(false);
+
+  useEffect(() => {
+    const restore = () => setRoute(readRoute());
+    const handleRecovery = () => {
+      setRecoveryMode(true);
+      restore();
+    };
+    window.addEventListener('popstate', restore);
+    window.addEventListener('conceptlab-password-recovery', handleRecovery);
+    return () => {
+      window.removeEventListener('popstate', restore);
+      window.removeEventListener('conceptlab-password-recovery', handleRecovery);
+    };
+  }, []);
+
+  function navigate(nextPage, nextGrade = grade, nextSubject) {
+    const url = new URL(window.location.href);
+    for (const key of ['class', 'lab', 'account', 'about', 'choose', 'q', 'subject']) url.searchParams.delete(key);
+    if (nextGrade) url.searchParams.set('class', nextGrade);
+    if (nextPage === 'home' && nextGrade) url.searchParams.set('choose', '1');
+    if (nextPage === 'account' || nextPage === 'about') url.searchParams.set(nextPage, '1');
+    const lab = labs.find(item => item.id === nextPage && item.grades.includes(nextGrade));
+    if (lab) url.searchParams.set('lab', lab.id);
+    if (nextSubject || lab) url.searchParams.set('subject', nextSubject ?? lab.subject);
+    url.hash = '';
+    if (url.href !== window.location.href) window.history.pushState(null, '', url);
+    setRoute(readRoute());
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+
   const [tool, setTool] = useState('visualize');
   const [questionIndex, setQuestionIndex] = useState(0);
   const [selectedAnswer, setSelectedAnswer] = useState(null);
@@ -70,24 +101,23 @@ function App() {
   const [doubt, setDoubt] = useState('');
   const [messages, setMessages] = useState([]);
 
-  function openSubject(name) {
-    setSubject(name);
-    setPage('subject');
+  function updateSearch(value) {
+    const url = new URL(window.location.href);
+    if (value) url.searchParams.set('q', value);
+    else url.searchParams.delete('q');
+    window.history.replaceState(window.history.state, '', url);
+    setRoute(readRoute());
   }
 
-  function openLab() {
-    setPage('lab');
-    setTool('visualize');
-    setQuestionIndex(0);
-    setSelectedAnswer(null);
-    setAnswered(false);
-    setScore(0);
-  }
-  function openChemistryLab() {
-    setPage('chemistry-lab');
-  }
-  function openStructureAtomLab() {
-    setPage('structure-atom-lab');
+  function openLab(lab, labGrade = grade) {
+    if (lab.id === 'projectile-motion') {
+      setTool('visualize');
+      setQuestionIndex(0);
+      setSelectedAnswer(null);
+      setAnswered(false);
+      setScore(0);
+    }
+    navigate(lab.id, labGrade);
   }
 
   function submitAnswer(index) {
@@ -118,171 +148,144 @@ function App() {
   }
 
   const currentQuestion = questions[questionIndex];
+  const searchBar = <TopicSearch query={search} onChange={updateSearch} onOpen={openLab} />;
+  const labsForGrade = labs.filter(lab => lab.grades.includes(grade));
+  const availableLabs = grade === 11 ? orderClass11Labs(labsForGrade) : labsForGrade;
+  const chapterOf = lab => grade === 11 ? lab.class11Chapter ?? lab.chapter : lab.chapter;
+  const currentLab = availableLabs.find(lab => lab.id === page);
+  const NumberLab = { 'trigonometric-ratios': TrigonometryLab, 'binary-switchboard': BinaryLab }[page];
+  const subjects = [...new Set(availableLabs.map(lab => lab.subject))];
+  const subjectLabs = availableLabs.filter(lab => lab.subject === (subject ?? currentLab?.subject));
+  const topicGroups = new Map();
+  for (const lab of subjectLabs) {
+    const chapter = chapterOf(lab);
+    if (!topicGroups.has(chapter)) topicGroups.set(chapter, []);
+    topicGroups.get(chapter).push(lab);
+  }
+  const nextLab = subjectLabs[subjectLabs.indexOf(currentLab) + 1];
+  const backToCatalog = (
+    <button className="back-button" onClick={() => navigate('topics', grade, currentLab?.subject)}>← Back to topics</button>
+  );
 
   return (
     <div className="app">
       <nav className="navbar">
-        <button className="logo" onClick={() => setPage('home')}>
+        <button className="logo" onClick={() => navigate('home')}>
           <span className="logo-icon">✦</span>
           ConceptLab
         </button>
 
         <div className="nav-links">
-          <button onClick={() => setPage('home')}>Home</button>
-          <button onClick={() => setPage('subject')}>Explore</button>
-          <button onClick={() => setPage('about')}>About</button>
+          <button onClick={() => navigate('home')}>Home</button>
+          <button onClick={() => navigate(grade ? 'catalog' : 'home')}>Explore</button>
+          <button onClick={() => navigate('about')}>About</button>
         </div>
 
-        <button className="nav-button" onClick={() => openSubject('Physics')}>
-          Explore Labs ↗
-        </button>
+        <div className="nav-actions">
+          <button className="back-button" onClick={() => navigate('account')}>
+            {session ? 'Account' : 'Sign in'}
+          </button>
+          <button className="nav-button" onClick={() => navigate(grade ? 'catalog' : 'home')}>
+            Explore Labs ↗
+          </button>
+        </div>
       </nav>
 
+      {page === 'account' && (
+  <Account
+    session={session}
+    recoveryMode={recoveryMode}
+    onRecoveryComplete={() => setRecoveryMode(false)}
+  />
+)}
+
       {page === 'home' && (
-        <main>
-          <section className="hero">
-            <div className="hero-content">
-              <span className="tag">A NEW WAY TO EXPLORE SCIENCE</span>
-              <h1>
-                Don't just learn.
-                <br />
-                <span>Experiment.</span>
-              </h1>
-              <p>
-                Turn complex concepts into interactive experiences.
-                Visualize ideas, run experiments, solve problems and
-                explore the science behind everything.
-              </p>
-              <button className="hero-button" onClick={() => openSubject('Physics')}>
-                Explore ConceptLab <span>→</span>
+        <ClassPicker classes={classes} selectedClass={grade} onChoose={choice => navigate('catalog', choice)} searching={Boolean(search.trim())}>
+          {searchBar}
+        </ClassPicker>
+      )}
+
+      {page === 'catalog' && (
+        <main className="dashboard">
+          <button className="back-button" onClick={() => navigate('home')}>← Change class</button>
+          <header className="dashboard-heading">
+            <h1>Class {grade} subjects</h1>
+            <p>Choose a subject to browse its topics.</p>
+          </header>
+          <div className="topic-grid">
+            {subjects.map(name => (
+              <button type="button" className="topic-card topic-active" key={name}
+                onClick={() => navigate('topics', grade, name)}>
+                <h3>{name}</h3>
+                <span className="card-arrow">View topics →</span>
               </button>
-              <div className="hero-note">✦ Curiosity meets experimentation.</div>
-            </div>
-
-            <div className="hero-visual">
-              <div className="orbit orbit-one" />
-              <div className="orbit orbit-two" />
-              <div className="planet">✦</div>
-              <div className="floating-card card-one">⚛ Physics</div>
-              <div className="floating-card card-two">∑ Mathematics</div>
-              <div className="floating-card card-three">⌘ Technology</div>
-              <div className="floating-card card-four">🧪 Chemistry</div>
-            </div>
-          </section>
-
-          <section className="explore">
-            <div className="section-heading">
-              <span className="tag">START EXPLORING</span>
-              <h2>Choose your playground.</h2>
-              <p>Pick a subject and discover its interactive labs.</p>
-            </div>
-            <div className="subject-grid">
-              {subjects.map((item, index) => (
-                <button className="subject-card" key={item.name} onClick={() => openSubject(item.name)}>
-                  <span className="subject-icon">{item.icon}</span>
-                  <span className="subject-label">
-                    0{index + 1} / {item.name.toUpperCase()}
-                  </span>
-                  <h3>{item.name}</h3>
-                  <p>{item.description}</p>
-                  <span className="card-arrow">Explore labs →</span>
-                </button>
-              ))}
-            </div>
-          </section>
+            ))}
+          </div>
         </main>
       )}
 
-      {page === 'subject' && (
+      {page === 'topics' && (
         <main className="dashboard">
-          <button className="back-button" onClick={() => setPage('home')}>← Back home</button>
-
-          <div className="dashboard-heading">
-            <span className="tag">INTERACTIVE PLAYGROUND</span>
+          <button className="back-button" onClick={() => navigate('catalog')}>← Class {grade} subjects</button>
+          <header className="dashboard-heading">
+            <span className="tag">CLASS {grade}</span>
             <h1>{subject}</h1>
-            <p>Choose an area to explore through visualizations, experiments and challenges.</p>
-          </div>
-
-          {subject === 'Physics' ? (
-            <>
-              <div className="dashboard-subheading">
-                <h2>Physics labs</h2>
-                <span>Explore a topic</span>
-              </div>
-
+          </header>
+          {[...topicGroups].map(([chapter, topics]) => (
+            <section className="ncert-chapter" key={chapter ?? subject}>
+              {chapter && <h2>{grade === 11 && topics[0].chapterNumber ? "Chapter " + topics[0].chapterNumber + " · " : ""}{chapter}</h2>}
               <div className="topic-grid">
-                {physicsTopics.map((topic, index) => (
-                  <button
-                    className={`topic-card ${topic.active ? 'topic-active' : ''}`}
-                    key={topic.name}
-                    onClick={() => topic.active && openLab()}
-                    disabled={!topic.active}
-                  >
-                    <span className="topic-icon">{topic.icon}</span>
-                    <span className="topic-number">0{index + 1} / PHYSICS</span>
-                    <h3>{topic.name}</h3>
-                    <p>{topic.description}</p>
-                    <div className="topic-footer">
-                      <span>{topic.active ? 'Interactive lab' : 'Coming soon'}</span>
-                      <span>{topic.active ? 'Open lab →' : 'In development'}</span>
-                    </div>
+                {topics.map(lab => (
+                  <button type="button" className="topic-card topic-active" key={lab.id} onClick={() => openLab(lab)}>
+                    <h3>{lab.name}</h3>
+                    <p>{lab.classDescriptions?.[grade] ?? lab.description}</p>
+                    <span className="card-arrow">Open lab →</span>
                   </button>
                 ))}
               </div>
-            </>
-          ) : subject === 'Chemistry' ? (
-            <>
-              <div className="dashboard-subheading">
-                <h2>Chemistry labs</h2>
-                <span>Start with the fundamentals</span>
-              </div>
+            </section>
+          ))}
+        </main>
+      )}
 
-              <div className="topic-grid">
-                {chemistryTopics.map((topic, index) => (
-                  <button
-                    className={`topic-card ${topic.active ? 'topic-active' : ''}`}
-                    key={topic.name}
-                    onClick={() => { if (!topic.active) return; topic.name === 'Structure of the Atom' ? openStructureAtomLab() : openChemistryLab(); }}
-                    disabled={!topic.active}
-                  >
-                    <span className="topic-icon">{topic.icon}</span>
-                    <span className="topic-number">0{index + 1} / CHEMISTRY</span>
-                    <h3>{topic.name}</h3>
-                    <p>{topic.description}</p>
-                    <div className="topic-footer">
-                      <span>{topic.active ? 'Interactive lab' : 'Coming soon'}</span>
-                      <span>{topic.active ? 'Open lab' : 'In development'}</span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            </>
-          ) : (
-            <div className="coming-soon">
-              <span className="coming-icon">{subjects.find(s => s.name === subject)?.icon}</span>
-              <h2>{subject} labs are coming soon.</h2>
-              <p>Physics and Chemistry are available now. Mathematics and Technology labs will be added as we build their experiences.</p>
-              <button className="hero-button" onClick={() => openSubject('Physics')}>Explore Physics →</button>
-            </div>
+      {currentLab?.model && (
+        <main className="lab-page">
+          {backToCatalog}
+          <NcertLab key={currentLab.id} lab={currentLab} />
+          {nextLab && (
+            <button type="button" className="back-button ncert-next" onClick={() => openLab(nextLab)}>
+              {chapterOf(nextLab) === chapterOf(currentLab) ? 'Next topic' : 'Next chapter'} · {nextLab.name} →
+            </button>
           )}
         </main>
       )}
 
-      {page === 'structure-atom-lab' && (
+      {NumberLab && (
+        <main className="lab-page">
+          {backToCatalog}
+          <div className="lab-heading"><div>
+            <span className="tag">{currentLab.subject.toUpperCase()} / CLASS {grade}</span>
+            <h1>{currentLab.name}</h1>
+            <p>{currentLab.classDescriptions[grade]}</p>
+          </div></div>
+          <NumberLab key={grade} grade={grade} />
+        </main>
+      )}
+      {page === 'structure-of-the-atom' && (
         <main className="lab-page chemistry-lab-page">
-          <button className="back-button" onClick={() => setPage('subject')}>Back to Chemistry labs</button>
+          {backToCatalog}
           <StructureAtomLab />
         </main>
       )}
-      {page === 'chemistry-lab' && (
+      {page === 'states-of-matter' && (
         <main className="lab-page chemistry-lab-page">
-          <button className="back-button" onClick={() => setPage('subject')}>Back to Chemistry labs</button>
-          <ChemistryLab />
+          {backToCatalog}
+          <ChemistryLab key={grade} grade={grade} />
         </main>
       )}
-      {page === 'lab' && (
+      {page === 'projectile-motion' && (
         <main className="lab-page">
-          <button className="back-button" onClick={() => setPage('subject')}>← Back to Physics labs</button>
+          {backToCatalog}
 
           <div className="lab-heading">
             <div>
@@ -400,12 +403,12 @@ function App() {
           <span className="tag">OUR PHILOSOPHY</span>
           <h1>Learning by experiencing.</h1>
           <p>ConceptLab is an interactive space built to help students visualize concepts, experiment with ideas, practice problem-solving and ask questions.</p>
-          <button className="hero-button" onClick={() => setPage('home')}>Back to Home →</button>
+          <button className="hero-button" onClick={() => navigate('home')}>Back to Home →</button>
         </main>
       )}
 
       <footer>
-        <button className="logo" onClick={() => setPage('home')}>
+        <button className="logo" onClick={() => navigate('home')}>
           <span className="logo-icon">✦</span>ConceptLab
         </button>
         <p>Visualize. Experiment. Practice. Understand.</p>

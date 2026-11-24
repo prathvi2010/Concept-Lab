@@ -1,5 +1,13 @@
 # React + Vite
 
+## ConceptLab account setup
+
+1. Copy `.env.example` to `.env.local`. Fill in the project URL and browser publishable key from your Supabase project's Connect dialog.
+2. Enable the Email provider in Supabase Authentication. Set the Site URL to your deployed app. Add the app's email confirmation URL to the redirect allow list, including `http://localhost:5173/?account=` for local development and the corresponding URL for your deployment.
+3. Run `npm install` and `npm run dev`. Open **Sign in** in ConceptLab to register or sign in. With email confirmation enabled, follow the link sent by Supabase to finish registration.
+
+The labs are available to visitors and signed-in users.
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
 Currently, two official plugins are available:

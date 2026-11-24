@@ -1,0 +1,46 @@
+.binary-studio .four-switches {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  max-width: 34rem;
+}
+
+.binary-studio .binary-sum {
+  color: var(--signal);
+  font: 600 clamp(18px, 3vw, 24px) monospace;
+}
+
+.binary-addition {
+  max-width: 27rem;
+  margin: 18px 0;
+  padding: 14px 18px;
+  background: #101626;
+  border: 1px solid #49526b;
+  border-radius: 12px;
+}
+
+.binary-addition > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 3px 0;
+}
+
+.binary-addition code {
+  font: 600 clamp(20px, 3vw, 26px) monospace;
+  letter-spacing: .38em;
+}
+
+.binary-addition > div:first-child { color: #dbc4ff; }
+.binary-addition .binary-total {
+  border-top: 1px solid #6e7488;
+  margin-top: 5px;
+  padding-top: 8px;
+  color: var(--signal);
+}
+
+.binary-sliders {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 24px;
+  max-width: 38rem;
+}

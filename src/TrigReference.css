@@ -1,0 +1,62 @@
+.trig-reference {
+  --trig-numerator: #78e0cf;
+  --trig-denominator: #dec1ff;
+}
+
+.trig-reference > header {
+  margin: 24px 0;
+}
+
+.trig-reference h2,
+.trig-reference h3 {
+  font-family: 'Space Grotesk', sans-serif;
+  letter-spacing: -.035em;
+}
+
+.trig-reference h2 { font-size: clamp(24px, 3vw, 34px); }
+.trig-reference p { color: #bcc9d8; line-height: 1.6; margin: 8px 0 0; }
+
+.trig-reference-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 350px), 1fr));
+  gap: 16px;
+}
+
+.trig-reference-card {
+  min-width: 0;
+  padding: clamp(14px, 2vw, 24px);
+  background: linear-gradient(130deg, #182c38 -30%, #131a29 65%);
+  border: 1px solid #344151;
+  border-radius: 16px;
+}
+
+.trig-reference-card h3 { margin: 0; font-size: 23px; color: #f4f8fa; }
+.trig-reference-card p { margin-top: 14px; }
+
+.trig-ratio-example {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+  margin: 8px 0 16px;
+}
+
+.trig-side-diagram { width: clamp(92px, 12vw, 134px); display: block; color: #8999ac; }
+.trig-side-diagram text { fill: currentColor; font: 600 14px monospace; }
+.trig-side-diagram .trig-theta-mark { fill: #e5eaf1; }
+.trig-angle-mark { fill: none; stroke: #93a6b8; }
+.trig-side { fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 2.5; }
+.trig-top-side, .trig-fraction > :first-child { color: var(--trig-numerator); }
+.trig-bottom-side, .trig-fraction > :last-child { color: var(--trig-denominator); }
+
+.trig-ratio-equation {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: 600 14px/1.5 monospace;
+  color: #e5eaf1;
+}
+
+.trig-fraction { display: grid; text-align: center; }
+.trig-fraction > :first-child { border-bottom: 1px solid #8090a5; }

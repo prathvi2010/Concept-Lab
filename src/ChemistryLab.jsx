@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import './ChemistryLab.css';
+import './WaterExperiments.css';
 
 const PARTICLE_COUNT = 20;
 const PHASES = [
@@ -30,10 +31,10 @@ const PHASES = [
 ];
 
 function getPhase(temperature) {
-  if (temperature < -1) return 'Solid';
-  if (temperature <= 1) return 'Melting';
-  if (temperature < 99) return 'Liquid';
-  if (temperature <= 101) return 'Boiling';
+  if (temperature < 0) return 'Solid';
+  if (temperature === 0) return 'Melting';
+  if (temperature < 100) return 'Liquid';
+  if (temperature === 100) return 'Boiling';
   return 'Gas';
 }
 
@@ -41,7 +42,7 @@ function getParticlePosition(index, temperature) {
   const column = index % 6;
   const row = Math.floor(index / 6);
   const solid = { x: 16 + column * 13.5, y: 88 - row * 12 };
-  const liquid = { x: 12 + ((index * 29) % 77), y: 76 + ((index * 17) % 17) };
+  const liquid = { x: 12 + ((index * 29) % 77), y: 76 + ((index * 11) % 17) };
   const gas = { x: 9 + ((index * 37) % 82), y: 13 + ((index * 47) % 74) };
   const blend = (from, to, amount) => ({
     x: from.x + (to.x - from.x) * amount,
@@ -63,9 +64,9 @@ function mixColor(from, to, amount) {
 function getExplanation(phase) {
   const explanations = {
     Solid: 'Molecules are packed closely in an orderly arrangement. They vibrate in place but do not flow past one another.',
-    Melting: 'Near the melting point, added energy loosens the solid arrangement. The model blends particle positions across nearby slider steps.',
+    Melting: 'At 0 °C, ice and liquid water can coexist. As ice melts, particles begin to slide past one another.',
     Liquid: 'Molecules stay close together, but they slide past one another. That is why a liquid flows and takes the shape of its container.',
-    Boiling: 'Near the boiling point, molecules spread from the liquid into the gas phase. The model blends particle positions across nearby slider steps.',
+    Boiling: 'At 100 °C, water boils at normal atmospheric pressure. Its particles spread farther apart as liquid becomes gas.',
     Gas: 'Gas molecules are far apart and move freely, spreading out to fill the available space.'
   };
   return explanations[phase];
@@ -231,7 +232,71 @@ function DeferredChemistryTab({ mode }) {
   );
 }
 
-export default function ChemistryLab() {
+const WATER_STATES = ['Ice', 'Liquid water', 'Water vapour'];
+
+function WaterStateExperiment() {
+  const [sample, setSample] = useState({ state: 0, message: 'Start with ice. Add heat to see what happens.' });
+  function change(direction) {
+    setSample(previous => {
+      const state = Math.max(0, Math.min(2, previous.state + direction));
+      const heating = ['Ice melts into liquid water.', 'Liquid water boils and becomes water vapour.'];
+      const cooling = ['Liquid water freezes into ice.', 'Water vapour condenses into liquid water.'];
+      return { state, message: direction > 0 ? heating[previous.state] : cooling[state] };
+    });
+  }
+  return (
+    <section className="water-study" aria-labelledby="water-state-title">
+      <h2 id="water-state-title">Heat and cool water</h2>
+      <div className="water-study-scene">
+        <svg viewBox="0 0 220 128" role="img" aria-label={WATER_STATES[sample.state]}>
+          <path d="M45 23v79q0 9 9 9h112q9 0 9-9V23" className="water-study-glass" />
+          {sample.state === 0 && <g fill="#92dff1" stroke="#d1f7ff" strokeWidth="2">
+            <rect x="57" y="78" rx="4" width="30" height="30" />
+            <rect x="90" y="74" rx="4" width="34" height="34" />
+            <rect x="127" y="80" rx="4" width="31" height="28" />
+          </g>}
+          {sample.state === 1 && <path d="M48 81 Q78 76 110 81T172 81V101Q172 108 164 108H56Q48 108 48 101Z" fill="#45bfc5" />}
+          {sample.state === 2 && <g fill="none" stroke="#91d8db" strokeWidth="2" strokeDasharray="4 3">
+            {[72, 110, 148].map(x => <path key={x} d={`M${x} 93q-12-14 0-27t0-29v-20m-6 8 6-8 6 8`} />)}
+          </g>}
+        </svg>
+        <strong>{WATER_STATES[sample.state]}</strong>
+      </div>
+      <div className="water-study-buttons">
+        <button type="button" disabled={sample.state === 2} onClick={() => change(1)}>Add heat</button>
+        <button type="button" disabled={sample.state === 0} onClick={() => change(-1)}>Cool down</button>
+      </div>
+      <p role="status">{sample.message}</p>
+    </section>
+  );
+}
+
+function CondensationExperiment() {
+  const [cold, setCold] = useState(false);
+  return (
+    <section className="water-study" aria-labelledby="water-lid-title">
+      <h2 id="water-lid-title">Where do the drops come from?</h2>
+      <p>Place each lid above warm water for the same time. Compare the drops underneath.</p>
+      <div className="water-study-scene">
+        <svg viewBox="0 0 220 128" role="img" aria-label={cold ? 'Many drops under the chilled lid' : 'Few drops under the warm lid'}>
+          <path d="M56 39v62q0 8 8 8h92q8 0 8-8V39" className="water-study-glass" />
+          <path d="M59 82 Q82 79 111 82T161 82V100Q161 106 156 106H64Q59 106 59 100Z" fill="#45bfc5" />
+          <rect x="46" y="30" width="128" height="9" rx="4.5" fill={cold ? '#a9dfff' : '#e6b48c'} />
+          {(cold ? [65, 78, 91, 103, 117, 130, 141, 155] : [103]).map((x, i) =>
+            <path key={x} transform={`translate(${x} 39) scale(${i % 2 ? 0.9 : 0.65})`}
+              d="M0 0q-7 9 0 10Q7 9 0 0Z" fill="#9ae4fb" />)}
+        </svg>
+      </div>
+      <div className="water-study-buttons" role="group" aria-label="Lid temperature">
+        <button type="button" aria-pressed={!cold} onClick={() => setCold(false)}>Warm lid</button>
+        <button type="button" aria-pressed={cold} onClick={() => setCold(true)}>Chilled lid</button>
+      </div>
+      <p role="status">{cold ? 'More water vapour cools and condenses into liquid drops on the chilled lid.' : 'Only a few drops form under the warm lid. Try the chilled lid.'}</p>
+    </section>
+  );
+}
+
+export default function ChemistryLab({ grade }) {
   const [mode, setMode] = useState('visualize');
   const [temperature, setTemperature] = useState(-20);
   const phase = getPhase(temperature);
@@ -261,11 +326,10 @@ export default function ChemistryLab() {
     <section className="chemistry-lab" aria-labelledby="chemistry-lab-title">
       <header className="chemistry-heading">
         <div>
-          <span className="chemistry-eyebrow">CHEMISTRY / PARTICLE MODEL / INTERACTIVE LAB</span>
+          <span className="chemistry-eyebrow">CLASS {grade} / CHEMISTRY</span>
           <h1 id="chemistry-lab-title">States of Matter</h1>
-          <p>Compare particle motion, explore the temperature yourself, then practice or ask a doubt.</p>
         </div>
-        <span className="chemistry-badge">WATER AT NORMAL PRESSURE</span>
+        {grade === 9 && <span className="chemistry-badge">WATER AT NORMAL PRESSURE</span>}
       </header>
 
       <div className="chemistry-tabs" role="group" aria-label="Chemistry lab mode">
@@ -276,7 +340,9 @@ export default function ChemistryLab() {
 
       {mode === 'visualize' && <VisualizeMatter />}
 
-      {mode === 'experiment' && (
+      {grade === 6 && <div hidden={mode !== 'experiment'}><WaterStateExperiment /></div>}
+      {grade === 7 && <div hidden={mode !== 'experiment'}><CondensationExperiment /></div>}
+      {mode === 'experiment' && grade === 9 && (
         <>
           <div className="chemistry-layout">
             <ParticleView
@@ -287,7 +353,7 @@ export default function ChemistryLab() {
               motionProgress={motionProgress}
             />
             <aside className="chemistry-controls">
-              <span className="chemistry-small-label">EXPERIMENT CONTROLS</span>
+              <h2>Explore particle motion</h2>
               <label htmlFor="water-temperature">Water temperature</label>
               <strong className="control-temperature">{temperature} °C</strong>
               <input
@@ -301,11 +367,7 @@ export default function ChemistryLab() {
                 aria-describedby="temperature-hint"
               />
               <div className="temperature-limits"><span>-20 °C</span><span>0 °C</span><span>100 °C</span><span>120 °C</span></div>
-              <p id="temperature-hint">Move one degree at a time to inspect the phase changes.</p>
-              <div className="transition-note">
-                <span>WATER PHASE POINTS</span>
-                <p>At normal atmospheric pressure, water melts at 0 °C and boils at 100 °C.</p>
-              </div>
+              <p id="temperature-hint">Compare the particles below 0 °C, at room temperature and above 100 °C.</p>
             </aside>
           </div>
           <section className="particle-explanation">
@@ -313,12 +375,6 @@ export default function ChemistryLab() {
             <h2>{phase}</h2>
             <p>{getExplanation(phase)}</p>
           </section>
-          <div className="particle-takeaways">
-            <article><span>01 / ARRANGEMENT</span><h3>How close are they?</h3><p>Solids and liquids keep particles close; gases spread them out.</p></article>
-            <article><span>02 / MOTION</span><h3>How do they move?</h3><p>Adding heat gives particles more energy, so their motion becomes more active.</p></article>
-            <article><span>03 / THE SUBSTANCE</span><h3>What changes?</h3><p>The state and particle motion change. The water molecules remain H2O.</p></article>
-          </div>
-          <p className="chemistry-model-note">Teaching model: particle arrangements blend across nearby slider steps for clarity. Pure water melts at 0 degrees C and boils at 100 degrees C at normal pressure.</p>
         </>
       )}
 

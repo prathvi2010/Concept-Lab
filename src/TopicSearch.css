@@ -1,0 +1,113 @@
+.topic-search {
+  margin: 26px 0;
+  color: #f6f3ff;
+}
+
+.topic-search-label {
+  display: block;
+  margin-bottom: 9px;
+  color: #e7e2f5;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.topic-search-field {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 54px;
+  padding: 0 12px 0 17px;
+  border: 1px solid #5c5876;
+  border-radius: 13px;
+  background: #171c2a;
+}
+
+.topic-search-field:focus-within {
+  border-color: #bca4ff;
+  outline: 2px solid #bca4ff;
+  outline-offset: 2px;
+}
+
+.topic-search-field > svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: #c8b4ff;
+}
+
+.topic-search-field input {
+  flex: 1;
+  min-width: 0;
+  padding: 14px 0;
+  color: #faf8ff;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  font: inherit;
+  font-size: 16px;
+}
+
+.topic-search-field input::placeholder { color: #aeb2c5; }
+.topic-search-field input::-webkit-search-cancel-button { display: none; }
+
+.topic-search-clear,
+.topic-search-classes a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid #514567;
+  border-radius: 8px;
+  color: #dacaff;
+  background: #282238;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.topic-search-clear:hover,
+.topic-search-classes a:hover { background: #352c49; border-color: #ac91e8; }
+.topic-search :is(button, a):focus-visible { outline: 2px solid #c4aaff; outline-offset: 3px; }
+
+.topic-search-feedback {
+  margin: 14px 0;
+  color: #c6c7d8;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.topic-search-results {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 312px), 1fr));
+  gap: 12px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.topic-search-result {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid #384258;
+  border-radius: 14px;
+  background: linear-gradient(130deg, #1b2233, #141a29);
+}
+
+.topic-search-result :is(h2, h3) {
+  margin: 4px 0;
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 22px;
+  line-height: 1.25;
+}
+
+.topic-search-subject { color: #9adbd3; font-size: 13px; font-weight: 600; }
+.topic-search-description { margin: 8px 0; color: #c4c7d5; line-height: 1.55; }
+.topic-search-classes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+
+@media (max-width: 650px) {
+  .topic-search-field { gap: 8px; padding-left: 12px; }
+  .topic-search-result { padding: 16px; }
+  .topic-search-classes a, .topic-search-clear { min-height: 44px; }
+}

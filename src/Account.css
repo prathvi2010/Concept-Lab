@@ -1,0 +1,71 @@
+.nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.nav-actions .back-button {
+  margin: 0;
+  white-space: nowrap;
+}
+
+.account-page {
+  padding: clamp(32px, 8vw, 100px) 16px;
+}
+
+.account-panel {
+  width: min(100%, 440px);
+  margin: 0 auto;
+  padding: clamp(20px, 5vw, 36px);
+  display: grid;
+  gap: 18px;
+  background: #101425;
+  border: 1px solid #ffffff20;
+  border-radius: 18px;
+}
+
+.account-panel h1 {
+  font-family: 'Space Grotesk', sans-serif;
+}
+
+.account-panel p {
+  color: #c3c4d0;
+  overflow-wrap: anywhere;
+}
+
+.account-panel form {
+  display: grid;
+  gap: 10px;
+}
+
+.account-panel input {
+  width: 100%;
+  border: 1px solid #ffffff30;
+  border-radius: 8px;
+  padding: 12px;
+  background: #080b14;
+  color: inherit;
+}
+
+.account-panel .hero-button {
+  margin-top: 8px;
+}
+
+.account-panel .back-button {
+  justify-self: start;
+  margin: 0;
+}
+
+.account-panel .account-error {
+  color: #ffadba;
+}
+
+@media (max-width: 480px) {
+  .navbar .nav-actions {
+    gap: 8px;
+  }
+
+  .navbar .nav-actions button {
+    padding-inline: 8px;
+  }
+}

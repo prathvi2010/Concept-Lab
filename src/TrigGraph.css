@@ -1,0 +1,12 @@
+.trig-graph { display: block; width: 100%; height: auto; background: #0b1421; border-radius: 10px; }
+.trig-graph text { fill: #c7d3df; font: 14px 'DM Sans', sans-serif; font-variant-numeric: tabular-nums; }
+.trig-graph-compact text { font-size: 11px; }
+.trig-graph-grid { stroke: #243344; }
+.trig-graph-axis { stroke: #728397; }
+.trig-graph-pole { stroke: #e1a472; stroke-dasharray: 3 4; }
+.trig-graph-curve { fill: none; stroke: var(--signal, #72e3d1); stroke-width: 2.2; stroke-linejoin: round; }
+.trig-graph-guide { stroke: #efe1a6; stroke-dasharray: 6 4; }
+.trig-graph-point, .trig-graph-edge { fill: #ffe7a2; stroke: #202a32; stroke-width: 1.5; }
+@media (max-width: 600px) {
+  .trig-graph:not(.trig-graph-compact) text { font-size: 20px; }
+}

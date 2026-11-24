@@ -1,0 +1,68 @@
+.trig-input-row {
+  display: grid;
+  grid-template-columns: minmax(80px, 110px) minmax(128px, 155px) minmax(100px, 1fr);
+  align-items: end;
+  gap: 16px;
+  margin: 22px 0 18px;
+}
+.trig-input-row label { display: grid; gap: 7px; font-size: 14px; color: #cbd8e5; }
+.trig-input-row select, .trig-input-row #trig-angle {
+  box-sizing: border-box;
+  width: 100%; height: 42px; min-width: 0;
+  padding: 7px 11px; border: 1px solid #536179; border-radius: 8px;
+  background: #0b1322; color: #eff6fb; font: inherit;
+}
+.trig-input-row select:focus-visible { outline: 3px solid var(--signal); outline-offset: 3px; }
+.trig-angle-dial input { width: 100%; margin: 0; accent-color: var(--signal); }
+.trig-angle-dial div { display: flex; justify-content: space-between; font-size: 12px; color: #c2ccdb; }
+.trig-triangle-stage, .trig-circle-stage {
+  min-width: 0; padding: clamp(12px, 2.5vw, 26px);
+  border: 1px solid #334656; border-radius: 14px; background: #0b1421;
+}
+.trig-triangle-stage {
+  display: grid; grid-template-columns: 1fr 1fr;
+  gap: 14px 22px; align-items: center;
+}
+.trig-right-triangle { display: block; width: min(100%, 235px); justify-self: center; }
+.trig-right-triangle path:not(:first-child) { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.trig-side-adjacent { stroke: #b29bf4; stroke-width: 3; }
+.trig-side-opposite { stroke: #71dcd2; stroke-width: 3; }
+.trig-side-hypotenuse { stroke: #f4c392; stroke-width: 3; }
+.trig-right-mark { stroke: #c7d7dd; }
+.trig-right-triangle text, .trig-unit-circle text { fill: #dae3ef; font: 13px sans-serif; }
+.trig-lengths { margin: 0; max-width: 235px; font-variant-numeric: tabular-nums; }
+.trig-lengths div { display: flex; gap: 10px; justify-content: space-between; margin: 9px 0; }
+.trig-lengths dt { color: #c8d6e0; font-size: 14px; text-transform: capitalize; }
+.trig-lengths dd { margin: 0; }
+.trig-lengths i { display: inline-block; height: 3px; width: 13px; margin: 0 6px 4px 0; }
+.trig-key-adjacent { background: #b29bf4; }
+.trig-key-opposite { background: #71dcd2; }
+.trig-key-hypotenuse { background: #f4c392; }
+.trig-experiment .trig-answer {
+  grid-column: 1/-1; display: flex; align-items: baseline; flex-wrap: wrap;
+  gap: 5px 14px; margin: 0; border-top: 1px solid #324354; padding-top: 12px;
+}
+.trig-answer strong { font-size: 24px; color: var(--signal); font-variant-numeric: tabular-nums; }
+.trig-answer small { margin-left: auto; color: #d7d0e8; }
+.trig-circle-pair {
+  display: grid; align-items: center; gap: 14px;
+  grid-template-columns: minmax(155px, 1fr) minmax(0, 2.5fr); margin-bottom: 18px;
+}
+.trig-circle-pair figure { margin: 0; text-align: center; }
+.trig-circle-pair figcaption { color: #d2dbe5; font-size: 13px; }
+.trig-unit-circle { display: block; width: min(100%, 175px); margin: auto; }
+.trig-circle-ring, .trig-circle-axes, .trig-point-project, .trig-radius { fill: none; stroke: #74849b; }
+.trig-circle-axes { stroke: #55677c; }
+.trig-point-project { stroke: #d6b9ee; stroke-dasharray: 3 3; }
+.trig-radius { stroke: var(--signal); stroke-width: 2; }
+.trig-experiment .trig-zero-note { margin: 4px 0 0; color: #f2cc9a; font-size: 14px; }
+@media (max-width: 650px) {
+  .trig-input-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .trig-angle-dial { grid-column: 1 / -1; }
+  .trig-circle-pair { grid-template-columns: 1fr; }
+  .trig-triangle-stage { grid-template-columns: 1fr; gap: 6px; }
+  .trig-right-triangle { max-width: 195px; }
+  .trig-lengths { width: 100%; justify-self: center; }
+  .trig-answer small { margin-left: 0; }
+}
+
