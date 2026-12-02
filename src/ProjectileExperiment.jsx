@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import "./ProjectileExperiment.css";
-import { projectileFlight, projectilePosition } from "./projectileMath";
 
 const GROUND = 245;
 
@@ -15,10 +14,20 @@ export default function ProjectileExperiment() {
   const [showVectors, setShowVectors] = useState(true);
   const [showTrail, setShowTrail] = useState(true);
 
-  const flight = projectileFlight(angle, speed, gravity, height);
-  const { vx, vy, flightTime, range, maxHeight } = flight;
+  const radians = (angle * Math.PI) / 180;
+  const vx = speed * Math.cos(radians);
+  const vy = speed * Math.sin(radians);
+
+  const flightTime =
+    (vy + Math.sqrt(vy * vy + 2 * gravity * height)) / gravity;
+
+  const range = vx * flightTime;
+  const maxHeight = height + (vy * vy) / (2 * gravity);
+
   const currentTime = Math.min(time, flightTime);
-  const { x, y } = projectilePosition(flight, currentTime);
+  const x = vx * currentTime;
+  const y = height + vy * currentTime -
+    0.5 * gravity * currentTime * currentTime;
 
   const currentVx = vx;
   const currentVy = vy - gravity * currentTime;
@@ -59,7 +68,20 @@ export default function ProjectileExperiment() {
     return () => cancelAnimationFrame(frame);
   }, [running, playbackSpeed, flightTime]);
 
-  const maxRangeAtSpeedLimit = projectileFlight(angle, 50, gravity, height).range;
+  useEffect(() => {
+    setRunning(false);
+    setTime(0);
+  }, [angle, speed, gravity, height]);
+
+  const maxRangeAtSpeedLimit = useMemo(() => {
+    const maxSpeed = 50;
+    const maxVx = maxSpeed * Math.cos(radians);
+    const maxVy = maxSpeed * Math.sin(radians);
+    const maxFlightTime =
+      (maxVy + Math.sqrt(maxVy * maxVy + 2 * gravity * height)) / gravity;
+
+    return maxVx * maxFlightTime;
+  }, [radians, gravity, height]);
 
   const dimensions = useMemo(() => {
     const maxX = Math.max(maxRangeAtSpeedLimit * 1.12, 10);
@@ -79,8 +101,9 @@ export default function ProjectileExperiment() {
 
   const trajectoryPoints = Array.from({ length: 81 }, (_, index) => {
     const t = (flightTime * index) / 80;
-    const point = projectilePosition(flight, t);
-    return toScreen(point.x, point.y);
+    const px = vx * t;
+    const py = height + vy * t - 0.5 * gravity * t * t;
+    return toScreen(px, Math.max(0, py));
   });
 
   const trajectoryPath = trajectoryPoints
@@ -109,11 +132,6 @@ export default function ProjectileExperiment() {
     setTime(0);
   };
 
-  const adjust = (setter, event) => {
-    setter(Number(event.target.value));
-    reset();
-  };
-
   const togglePlay = () => {
     if (finished) setTime(0);
     setRunning(!running || finished);
@@ -122,7 +140,7 @@ export default function ProjectileExperiment() {
   const format = (value) => value.toFixed(2);
 
   return (
-    <section className="experiment-lab">
+    <main className="experiment-lab">
       <header className="experiment-header">
         <div>
           <span className="experiment-eyebrow">CONCEPTLAB / PHYSICS LAB</span>
@@ -364,7 +382,7 @@ export default function ProjectileExperiment() {
               <strong>{angle}°</strong>
             </div>
             <input id="exp-angle" type="range" min="5" max="85" value={angle}
-              onChange={(event) => adjust(setAngle, event)} />
+              onChange={(e) => setAngle(Number(e.target.value))} />
             <div className="slider-limits"><span>5°</span><span>85°</span></div>
           </div>
 
@@ -374,7 +392,7 @@ export default function ProjectileExperiment() {
               <strong>{speed} m/s</strong>
             </div>
             <input id="exp-speed" type="range" min="5" max="50" value={speed}
-              onChange={(event) => adjust(setSpeed, event)} />
+              onChange={(e) => setSpeed(Number(e.target.value))} />
             <div className="slider-limits"><span>5 m/s</span><span>50 m/s</span></div>
           </div>
 
@@ -384,7 +402,7 @@ export default function ProjectileExperiment() {
               <strong>{gravity.toFixed(2)} m/s²</strong>
             </div>
             <input id="exp-gravity" type="range" min="1" max="20" step="0.01" value={gravity}
-              onChange={(event) => adjust(setGravity, event)} />
+              onChange={(e) => setGravity(Number(e.target.value))} />
             <div className="slider-limits"><span>1 m/s²</span><span>20 m/s²</span></div>
           </div>
 
@@ -394,7 +412,7 @@ export default function ProjectileExperiment() {
               <strong>{height} m</strong>
             </div>
             <input id="exp-height" type="range" min="0" max="30" value={height}
-              onChange={(event) => adjust(setHeight, event)} />
+              onChange={(e) => setHeight(Number(e.target.value))} />
             <div className="slider-limits"><span>0 m</span><span>30 m</span></div>
           </div>
 
@@ -467,6 +485,6 @@ export default function ProjectileExperiment() {
           <p>This makes it easier to understand which condition caused the change.</p>
         </div>
       </section>
-    </section>
+    </main>
   );
 }
