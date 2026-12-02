@@ -2,14 +2,11 @@ import './ClassPicker.css';
 
 export default function ClassPicker({ classes, onChoose, selectedClass, children, searching }) {
   return (
-    <main className="class-picker" aria-labelledby="class-picker-title">
+    <section className="class-picker" id="browse-by-class" aria-labelledby="class-picker-title">
       <header className="class-picker-intro">
         <div>
-          <h1 id="class-picker-title">Choose your <em>class.</em></h1>
+          <h2 id="class-picker-title" tabIndex="-1">Browse by class</h2>
           <p>Pick a class to browse its labs, or search for a topic across all classes.</p>
-        </div>
-        <div className="class-picker-art" aria-hidden="true">
-          <i /><i /><i /><b />
         </div>
       </header>
       {children}
@@ -26,12 +23,11 @@ export default function ClassPicker({ classes, onChoose, selectedClass, children
               <span className="class-picker-summary">{summary}</span>
               <span className="class-picker-meta">
                 <span>{labCount} {labCount === 1 ? 'lab' : 'labs'}{selectedClass === grade ? ' · Selected' : ''}</span>
-                <span className="class-picker-arrow" aria-hidden="true">→</span>
               </span>
             </button>
           </li>
         ))}
       </ul>}
-    </main>
+    </section>
   );
 }

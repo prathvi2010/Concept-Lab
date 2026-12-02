@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { supabase } from './lib/supabase';
 import './Account.css';
 
@@ -8,37 +8,13 @@ export default function Account({
   recoveryMode,
   onRecoveryComplete
 }) {
-  const [mode, setMode] = useState('login');
-  useEffect(() => {
-  if (recoveryMode) {
-    setMode('reset');
-  }
-}, [recoveryMode]);
+  const [formMode, setMode] = useState('login');
+  const mode = recoveryMode ? 'reset' : formMode;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-
-  useEffect(() => {
-    const handleRecovery = (event) => {
-      if (event === 'PASSWORD_RECOVERY') {
-        setMode('reset');
-        setError('');
-      }
-    };
-
-    const { data: { subscription } } =
-      supabase.auth.onAuthStateChange(handleRecovery);
-
-    // Handle a recovery event that arrived before
-    // this component mounted.
-    const params = new URLSearchParams(
-      window.location.hash.slice(1)
-    );
-
-    return () => subscription.unsubscribe();
-  }, []);
 
   async function run(action) {
     setPending(true);
@@ -157,6 +133,17 @@ export default function Account({
     setPassword('');
   }
 
+  if (!supabase) {
+    return (
+      <main className="account-page">
+        <section className="account-panel">
+          <h1>Sign in</h1>
+          <p>Sign-in and password recovery are unavailable in this environment.</p>
+        </section>
+      </main>
+    );
+  }
+
   return (
     <main className="account-page">
       <section className="account-panel">
@@ -175,8 +162,10 @@ export default function Account({
 
         {mode === 'reset' ? (
           <form onSubmit={updatePassword}>
-            <label>New Password</label>
+            <label htmlFor="account-new-password">New Password</label>
             <input
+              id="account-new-password"
+              autoComplete="new-password"
               type="password"
               minLength={6}
               required
@@ -207,8 +196,10 @@ export default function Account({
           </>
         ) : mode === 'forgot' ? (
           <form onSubmit={forgotPassword}>
-            <label>Email Address</label>
+            <label htmlFor="account-recovery-email">Email Address</label>
             <input
+              id="account-recovery-email"
+              autoComplete="email"
               type="email"
               required
               value={email}
@@ -233,16 +224,20 @@ export default function Account({
         ) : (
           <>
             <form onSubmit={submit}>
-              <label>Email</label>
+              <label htmlFor="account-email">Email</label>
               <input
+                id="account-email"
+                autoComplete="email"
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
               />
 
-              <label>Password</label>
+              <label htmlFor="account-password">Password</label>
               <input
+                id="account-password"
+                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                 type="password"
                 minLength={6}
                 required

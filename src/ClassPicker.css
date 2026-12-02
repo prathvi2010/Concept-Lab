@@ -28,49 +28,11 @@
   letter-spacing: -.055em;
 }
 
-.class-picker-intro em { color: #c3adff; font-style: normal; }
 .class-picker-intro p {
   max-width: 65%;
   margin: 16px 0 0;
   color: #c5c5d5;
   line-height: 1.6;
-}
-
-.class-picker-art {
-  position: absolute;
-  z-index: -1;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: 32%;
-  background-image: radial-gradient(#acb6d64a 1px, transparent 1px);
-  background-size: 16px 16px;
-  mask-image: linear-gradient(to right, transparent, black 20%);
-}
-
-.class-picker-art i {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 150px;
-  height: 78px;
-  border: 1px solid #b6a0ffb0;
-  border-radius: 50%;
-  transform: translate(-50%, -50%) rotate(-30deg);
-}
-
-.class-picker-art i:nth-child(2) { transform: translate(-50%, -50%) rotate(30deg); border-color: #80e0d3b0; }
-.class-picker-art i:nth-child(3) { transform: translate(-50%, -50%) rotate(90deg); border-color: #c9b6ffa6; }
-.class-picker-art b {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 18px;
-  height: 18px;
-  transform: translate(-50%, -50%);
-  border-radius: 50%;
-  background: radial-gradient(circle at 33% 25%, #f8f4ff, #bc9cff 48%, #8268bc);
-  box-shadow: 0 0 38px #aa88ff99;
 }
 
 .class-picker-grid {
@@ -117,7 +79,6 @@
   font-size: 13px;
 }
 
-.class-picker-arrow { font-size: 21px; line-height: 1; }
 @media (max-width: 900px) {
   .class-picker-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -125,7 +86,6 @@
   .class-picker { width: 90%; }
   .class-picker-intro { min-height: 160px; }
   .class-picker-intro p { max-width: 100%; }
-  .class-picker-art { display: none; }
   .class-picker-choice { min-height: 140px; }
 }
 @media (max-width: 480px) {

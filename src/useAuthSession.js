@@ -1,13 +1,13 @@
-
 import { useEffect, useState } from 'react';
 import { supabase } from './lib/supabase';
 
 export { supabase };
 
 export function useAuthSession() {
-  const [session, setSession] = useState(undefined);
+  const [session, setSession] = useState(supabase ? undefined : null);
 
   useEffect(() => {
+    if (!supabase) return;
     let active = true;
 
     // Check whether the user is already signed in.
@@ -25,25 +25,15 @@ export function useAuthSession() {
     // Listen for login, logout, and token changes.
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(
-  (event, nextSession) => {
-    if (!active) return;
+    } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (!active) return;
 
-    setSession(nextSession);
-
-    if (event === 'PASSWORD_RECOVERY') {
-      window.history.replaceState(
-        {},
-        '',
-        '/?account'
-      );
-
-      window.dispatchEvent(
-        new Event('conceptlab-password-recovery')
-      );
-    }
-  }
-);
+      setSession(nextSession);
+      if (event === 'PASSWORD_RECOVERY') {
+        window.history.replaceState({}, '', '/?account');
+        window.dispatchEvent(new Event('conceptlab-password-recovery'));
+      }
+    });
 
     return () => {
       active = false;

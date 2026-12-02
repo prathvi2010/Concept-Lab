@@ -78,7 +78,7 @@ export const labs = [
     },
   },
   {
-    id: 'projectile-motion', name: 'Projectile Motion', subject: 'Physics', icon: '↗', class11Order: 103, class11Chapter: 'Motion in a Plane',
+    id: 'projectile-motion', name: 'Projectile Motion', subject: 'Physics', icon: '↗', class11Order: 103, class11Chapter: 'Motion in a Plane', source: 'https://ncert.nic.in/textbook/pdf/keph103.pdf',
     topics: 'mechanics kinematics horizontal range launch angle trajectory parabola parabolic motion initial velocity gravity gravitational acceleration maximum height time of flight',
     grades: [11], description: 'Launch a projectile and measure how its speed and angle change its path.',
   },
