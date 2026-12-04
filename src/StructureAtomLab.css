@@ -284,3 +284,19 @@
 .oil-conclusion strong { display: block; margin-bottom: 4px; color: #ffcf83; font-size: 11px; }
 @media (max-width: 800px) { .oil-visualization-grid { grid-template-columns: 1fr; } }
 @media (max-width: 600px) { .oil-visualization-heading { flex-direction: column; } .oil-apparatus-card, .oil-measurement-card { padding: 10px; } .oil-svg-label, .oil-plate-label { font-size: 13px; } .oil-vector-label { font-size: 12px; } }
+
+.bohr-guide-scene {
+  display: block;
+  width: 100%;
+  max-height: 22rem;
+  background: radial-gradient(ellipse at 50% 41%, #26345c, #121a30 76%);
+  border: 1px solid #52638b;
+  border-radius: 1rem;
+}
+.bohr-guide-scene text { fill: #ccdaf4; font: 600 16px system-ui; }
+.bohr-guide-level line { stroke: #718ac0; stroke-width: 2; }
+.bohr-guide-level.selected line { stroke: #82fbe0; stroke-width: 3; }
+.bohr-guide-level.selected text { fill: #a7ffec; }
+.bohr-guide-electron { fill: #a7ffec; filter: drop-shadow(0 0 7px #4af6d2); }
+.bohr-guide-photon { fill: none; stroke: #ffc976; stroke-width: 3; stroke-linecap: round; }
+.bohr-guide-photon[data-direction="out"] { stroke: #ffabbd; }

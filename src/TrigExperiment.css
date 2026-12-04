@@ -66,3 +66,15 @@
   .trig-answer small { margin-left: 0; }
 }
 
+
+.trig-guide-circle {
+  display: grid;
+  justify-items: center;
+  padding: .75rem;
+  background: radial-gradient(ellipse at center, #23395f, #101a30 78%);
+  border: 1px solid #52648b;
+  border-radius: 1rem;
+}
+.trig-guide-circle figure { width: min(100%, 18rem); margin: 0; text-align: center; }
+.trig-guide-circle figcaption { color: #dae7ff; }
+.trig-guide-circle .trig-unit-circle { display: block; width: 100%; }

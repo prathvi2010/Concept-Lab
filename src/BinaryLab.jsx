@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import NumberLabSections from './NumberLabSections';
+import GuidedLesson from './GuidedLesson';
 import './BinaryExperiments.css';
 
 const weights = [128,64,32,16,8,4,2,1];
@@ -131,7 +132,36 @@ const classActivities = {
     guide: [byteLimitQuestion, { q: 'Why does this counter wrap to zero?', terms: ['overflow', 'wrap', 'counter', 'zero', 'carry'], a: 'Adding 1 to 11111111 gives 100000000. The counter keeps its lowest eight bits, which are all zero.' }],
   },
 };
+const BYTE_GUIDE = [
+  ['All eight bits are needed to store 255', 'Reach 255', 'Add one to 254. The ones bit turns on, giving 11111111, the largest unsigned byte.'],
+  ['A carry crosses every column', 'Follow the carry', 'Add one again. Each 1 plus the incoming carry makes a zero and sends a carry to the next column.'],
+  ['The ninth bit lies outside the byte', 'Read the stored byte', 'The full sum is 100000000 in binary. The eight stored bits are all zero, so the counter wraps to zero.'],
+];
+
+function ByteGuide() {
+  return <GuidedLesson steps={BYTE_GUIDE} renderFrame={({ index, progress }) => {
+    const cleared = Math.floor(progress * 8);
+    const bits = index === 0 ? binary(progress === 1 ? 255 : 254, 8)
+      : index === 1 ? '1'.repeat(8 - cleared) + '0'.repeat(cleared) : binary(0, 8);
+    const position = index === 0 ? 8 : index === 1 ? 8 * (1 - progress) : 0;
+    return <>
+      <div className="byte-guide-board" aria-label="Eight stored bits and one carry-out column">
+        <div className="byte-guide-carry" style={{ left: 100 * (position + .5) / 9 + '%', opacity: index === 2 ? 1 - .5 * progress : 1 }}>+1</div>
+        {[index === 2 || (index === 1 && cleared === 8) ? '1' : '·', ...bits].map((digit, slot) =>
+          <div className="byte-guide-bit" key={slot} data-active={digit === '1'} data-outside={slot === 0}>
+            <strong>{digit}</strong><small>{slot === 0 ? 'Out' : weights[slot - 1]}</small>
+          </div>
+        )}
+      </div>
+      <dl className="gauss-guide-values">
+        <div><dt>Stored bits</dt><dd>{bits}</dd></div>
+        <div><dt>Unsigned value</dt><dd>{index === 1 && progress < 1 ? 'Carry in progress' : Number.parseInt(bits, 2)}</dd></div>
+      </dl>
+    </>;
+  }} />;
+}
+
 export default function BinaryLab({ grade }) {
   const { experiment, questions: practice, guide: explanations } = classActivities[grade];
-  return <NumberLabSections key={grade} theme="binary-studio" visual={<Board />} experiment={experiment} questions={practice} guide={explanations} />;
+  return <NumberLabSections key={grade} theme="binary-studio" visual={<>{grade === 11 && <ByteGuide />}<Board /></>} experiment={experiment} questions={practice} guide={explanations} />;
 }

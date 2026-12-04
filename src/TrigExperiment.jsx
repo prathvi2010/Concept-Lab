@@ -58,24 +58,30 @@ function radianLabel(angle) {
   return `${angle < 0 ? '−' : ''}${numerator === 1 ? '' : numerator}π${denominator === 1 ? '' : '/' + denominator} rad`;
 }
 
-function CircleExperiment({ angle, name }) {
+export function UnitCircle({ angle }) {
   const x = ratio('cos', angle), y = ratio('sin', angle);
   const px = 80 + 57 * x, py = 80 - 57 * y;
+  return (
+  <figure>
+    <svg viewBox="0 0 160 160" className="trig-unit-circle" role="img" aria-label={`Unit circle at ${Math.round(angle)} degrees`}>
+      <circle cx="80" cy="80" r="57" className="trig-circle-ring" />
+      <path className="trig-circle-axes" d="M7 80H150 M80 8V152" />
+      <text x="148" y="74">x</text><text x="86" y="13">y</text>
+      <path className="trig-point-project" d={`M${px} 80V${py}H80`} />
+      <path className="trig-radius" d={`M80 80L${px} ${py}`} />
+      <circle cx={px} cy={py} r="4" fill="#ffe5a1" />
+    </svg>
+    <figcaption>(x, y) ≈ ({formatValue(x)}, {formatValue(y)})</figcaption>
+  </figure>
+  );
+}
+
+function CircleExperiment({ angle, name }) {
   const result = ratio(name, angle);
   return (
     <div className="trig-circle-stage">
       <div className="trig-circle-pair">
-        <figure>
-          <svg viewBox="0 0 160 160" className="trig-unit-circle" role="img" aria-label={`Unit circle at ${angle} degrees`}>
-            <circle cx="80" cy="80" r="57" className="trig-circle-ring" />
-            <path className="trig-circle-axes" d="M7 80H150 M80 8V152" />
-            <text x="148" y="74">x</text><text x="86" y="13">y</text>
-            <path className="trig-point-project" d={`M${px} 80V${py}H80`} />
-            <path className="trig-radius" d={`M80 80L${px} ${py}`} />
-            <circle cx={px} cy={py} r="4" fill="#ffe5a1" />
-          </svg>
-          <figcaption>(x, y) ≈ ({formatValue(x)}, {formatValue(y)})</figcaption>
-        </figure>
+        <UnitCircle angle={angle} />
         <TrigGraph name={name} angle={angle} compact />
       </div>
       <p className="trig-answer"><span>{name}({angle}°) = {definitions[name].circle}</span>

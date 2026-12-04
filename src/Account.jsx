@@ -1,152 +1,122 @@
-
-import { useEffect, useState } from 'react';
+import { useId, useState } from 'react';
 import { supabase } from './lib/supabase';
+import { saveLabReturn } from './labReturn';
+import googleLogo from './assets/google-g.png';
 import './Account.css';
 
-export default function Account({
-  session,
-  recoveryMode,
-  onRecoveryComplete
-}) {
-  const [mode, setMode] = useState('login');
-  useEffect(() => {
-  if (recoveryMode) {
-    setMode('reset');
-  }
-}, [recoveryMode]);
+function getSignInError() {
+  const url = new URL(window.location.href);
+  const fragment = new URLSearchParams(url.hash.slice(1));
+  const error = url.searchParams.get('error') ?? fragment.get('error');
+  if (!error) return '';
+  return error === 'access_denied'
+    ? 'Sign-in was canceled. You can try again.'
+    : 'Sign-in could not be completed. Please try again.';
+}
+
+function StudentProfile({ user, pending, onSignOut, onExplore }) {
+  const metadata = user.user_metadata;
+  const name = [metadata?.full_name, metadata?.name].find(value => typeof value === 'string' && value.trim())?.trim();
+  const joined = new Date(user.created_at);
+  const providers = user.app_metadata?.providers ?? [user.app_metadata?.provider].filter(Boolean);
+  const methods = providers.map(provider => ({ email: 'Email and password', google: 'Google' })[provider] ?? provider);
+  return <>
+    <header className="student-account-header">
+      <span className="student-avatar" aria-hidden="true">{(name || user.email || 'S').slice(0, 1).toUpperCase()}</span>
+      <div><h1>Your account</h1><p>{name || 'ConceptLab student'}</p></div>
+    </header>
+    <dl className="student-account-details">
+      <div><dt>Email address</dt><dd>{user.email || 'Unavailable'}</dd></div>
+      <div><dt>Email verification</dt><dd>{user.email_confirmed_at ? 'Verified' : 'Pending'}</dd></div>
+      {methods.length > 0 && <div><dt>Sign-in methods</dt><dd>{methods.join(' · ')}</dd></div>}
+      {!Number.isNaN(joined.getTime()) && <div><dt>Member since</dt>
+        <dd>{new Intl.DateTimeFormat(undefined, { dateStyle: 'long' }).format(joined)}</dd></div>}
+    </dl>
+    <div className="student-account-actions">
+      <button type="button" className="hero-button" onClick={onExplore}>Explore labs</button>
+      <button type="button" className="back-button" onClick={onSignOut} disabled={pending}>Sign out</button>
+    </div>
+  </>;
+}
+
+export function AccountPanel({ user, recovering = false, onRecoveryComplete, onExplore, lab, titleId }) {
+  const fieldId = useId();
+  const [authMode, setMode] = useState('login');
+  const mode = recovering ? 'reset' : authMode;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(getSignInError);
   const [notice, setNotice] = useState('');
-
-  useEffect(() => {
-    const handleRecovery = (event) => {
-      if (event === 'PASSWORD_RECOVERY') {
-        setMode('reset');
-        setError('');
-      }
-    };
-
-    const { data: { subscription } } =
-      supabase.auth.onAuthStateChange(handleRecovery);
-
-    // Handle a recovery event that arrived before
-    // this component mounted.
-    const params = new URLSearchParams(
-      window.location.hash.slice(1)
-    );
-
-    return () => subscription.unsubscribe();
-  }, []);
+  const redirectTo = new URL('/?account=', window.location.origin).href;
 
   async function run(action) {
     setPending(true);
     setError('');
     setNotice('');
-
     try {
       await action();
     } catch (err) {
-      setError(err.message || 'Something went wrong.');
+      setError(err.message || 'Something went wrong. Please try again.');
     } finally {
       setPending(false);
     }
   }
 
+  function continueWithGoogle() {
+    void run(async () => {
+      saveLabReturn(lab);
+      const { error } = await supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo } });
+      if (error) {
+        saveLabReturn(null);
+        throw error;
+      }
+    });
+  }
+
   function submit(event) {
     event.preventDefault();
+    void run(async () => {
+      if (mode === 'reset') {
+        const { error } = await supabase.auth.updateUser({ password });
+        if (error) throw error;
+        setPassword('');
+        onRecoveryComplete();
+        setNotice('Password updated.');
+        return;
+      }
 
-    run(async () => {
-      const credentials = {
-        email: email.trim(),
-        password,
-      };
+      if (mode === 'forgot') {
+        saveLabReturn(null);
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+        if (error) throw error;
+        setNotice('If an account exists for this email, a password reset link will be sent.');
+        return;
+      }
 
-      const result = mode === 'register'
-        ? await supabase.auth.signUp({
-            ...credentials,
-            options: {
-              emailRedirectTo:
-                `${window.location.origin}/?account`,
-            },
-          })
+      const credentials = { email: email.trim(), password };
+      const registering = mode === 'register';
+      saveLabReturn(registering ? lab : null);
+      const result = registering
+        ? await supabase.auth.signUp({ ...credentials, options: { emailRedirectTo: redirectTo } })
         : await supabase.auth.signInWithPassword(credentials);
-
-      if (result.error) throw result.error;
-
+      if (result.error) {
+        saveLabReturn(null);
+        throw result.error;
+      }
       setPassword('');
-
-      if (mode === 'register' && !result.data.session) {
-        setNotice(
-          'Check your email to confirm your account.'
-        );
-      }
+      if (registering && !result.data.session) setNotice('Check your email to confirm your account.');
+      else saveLabReturn(null);
     });
   }
-
-  function forgotPassword(event) {
-    event.preventDefault();
-
-    run(async () => {
-      const { error } = await supabase.auth.resetPasswordForEmail(
-        email.trim(),
-        {
-          redirectTo:
-            `${window.location.origin}/?account`,
-        }
-      );
-
-      if (error) throw error;
-
-      setNotice(
-        'If an account exists for this email, a password reset link will be sent.'
-      );
-    });
-  }
-
-  
-  function updatePassword(event) {
-    event.preventDefault();
-
-    run(async () => {
-      if (!recoveryMode) {
-        throw new Error(
-          'No active password recovery request. Please request a new reset link.'
-        );
-      }
-
-      const { data, error: sessionError } =
-        await supabase.auth.getSession();
-
-      if (sessionError || !data.session) {
-        throw new Error(
-          'Your recovery session has expired. Please request a new reset link.'
-      );
-      }
-
-      const { error } = await supabase.auth.updateUser({
-        password,
-      });
-
-      if (error) throw error;
-
-      setPassword('');
-      setMode('login');
-      onRecoveryComplete();
-      setNotice('Password updated successfully!');
-    });
-  }
-
 
   function signOut() {
-    run(async () => {
-      const { error } = await supabase.auth.signOut();
-
+    void run(async () => {
+      const { error } = await supabase.auth.signOut({ scope: 'local' });
       if (error) throw error;
-
       setMode('login');
       setEmail('');
+      setPassword('');
     });
   }
 
@@ -157,142 +127,57 @@ export default function Account({
     setPassword('');
   }
 
-  return (
-    <main className="account-page">
-      <section className="account-panel">
+  if (user === undefined && !lab) {
+    return <section className="account-panel"><h1>Account</h1><p role="status">Checking your sign-in…</p></section>;
+  }
 
-        <h1>
-          {mode === 'reset'
-            ? 'Set New Password'
-            : session && mode !== 'forgot'
-            ? 'Your Account'
-            : mode === 'register'
-            ? 'Create an Account'
-            : mode === 'forgot'
-            ? 'Forgot Password'
-            : 'Sign In'}
-        </h1>
+  if (user && !recovering) {
+    return <section className="account-panel student-account">
+      <StudentProfile user={user} pending={pending} onSignOut={signOut} onExplore={onExplore} />
+      {notice && <p role="status">{notice}</p>}
+      {error && <p className="account-error" role="alert">{error}</p>}
+    </section>;
+  }
 
-        {mode === 'reset' ? (
-          <form onSubmit={updatePassword}>
-            <label>New Password</label>
-            <input
-              type="password"
-              minLength={6}
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
+  const heading = { reset: 'Set a new password', register: 'Create an account', forgot: 'Reset your password',
+    login: lab ? 'Sign in to open this lab' : 'Sign in' }[mode];
+  const submitLabel = { reset: 'Update password', register: 'Create account', forgot: 'Send reset link', login: 'Sign in' }[mode];
 
-            <button
-              className="hero-button"
-              disabled={pending}
-            >
-              Update Password
-            </button>
-          </form>
-        ) : session ? (
-          <>
-            <p>
-              Signed in as <strong>{session.user.email}</strong>
-            </p>
+  const Title = lab ? 'h2' : 'h1';
 
-            <button
-              className="hero-button"
-              onClick={signOut}
-              disabled={pending}
-            >
-              Sign Out
-            </button>
-          </>
-        ) : mode === 'forgot' ? (
-          <form onSubmit={forgotPassword}>
-            <label>Email Address</label>
-            <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
+  return <section className="account-panel">
+    <Title id={titleId}>{heading}</Title>
+    {lab && <p className="lab-sign-in-target">{lab.name} · Class {lab.grade}</p>}
+    {mode === 'login' && <>
+      <button type="button" className="account-google-button" onClick={continueWithGoogle} disabled={pending}>
+        <img src={googleLogo} width="18" height="18" alt="" /> Continue with Google
+      </button>
+      <div className="account-divider">or use email</div>
+    </>}
+    <form onSubmit={submit}>
+      {mode !== 'reset' && <>
+        <label htmlFor={fieldId + '-email'}>Email</label>
+        <input id={fieldId + '-email'} type="email" autoComplete="email" required value={email}
+          onChange={event => setEmail(event.target.value)} />
+      </>}
+      {mode !== 'forgot' && <>
+        <label htmlFor={fieldId + '-password'}>{mode === 'reset' ? 'New password' : 'Password'}</label>
+        <input id={fieldId + '-password'} type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+          minLength={mode === 'login' ? undefined : 6} required value={password} onChange={event => setPassword(event.target.value)} />
+      </>}
+      <button className="hero-button" disabled={pending || (mode === 'reset' && !user)}>{submitLabel}</button>
+    </form>
+    {mode !== 'reset' && <div className="account-links">
+      {mode === 'login' && <button type="button" className="back-button" disabled={pending} onClick={() => changeMode('forgot')}>Forgot password?</button>}
+      <button type="button" className="back-button" disabled={pending} onClick={() => changeMode(mode === 'login' ? 'register' : 'login')}>
+        {mode === 'login' ? 'Create an account' : 'Back to sign in'}
+      </button>
+    </div>}
+    {error && <p className="account-error" role="alert">{error}</p>}
+    {notice && <p role="status">{notice}</p>}
+  </section>;
+}
 
-            <button
-              className="hero-button"
-              disabled={pending}
-            >
-              Send Reset Link
-            </button>
-
-            <button
-              type="button"
-              className="back-button"
-              onClick={() => changeMode('login')}
-            >
-              Back to Sign In
-            </button>
-          </form>
-        ) : (
-          <>
-            <form onSubmit={submit}>
-              <label>Email</label>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-              />
-
-              <label>Password</label>
-              <input
-                type="password"
-                minLength={6}
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-
-              <button
-                className="hero-button"
-                disabled={pending}
-              >
-                {mode === 'register'
-                  ? 'Create Account'
-                  : 'Sign In'}
-              </button>
-            </form>
-
-            {mode === 'login' && (
-              <button
-                className="back-button"
-                onClick={() => changeMode('forgot')}
-              >
-                Forgot Password?
-              </button>
-            )}
-
-            <button
-              className="back-button"
-              onClick={() =>
-                changeMode(
-                  mode === 'register' ? 'login' : 'register'
-                )
-              }
-            >
-              {mode === 'register'
-                ? 'Already have an account? Sign In'
-                : 'Create an Account'}
-            </button>
-          </>
-        )}
-
-        {error && (
-          <p className="account-error" role="alert">
-            {error}
-          </p>
-        )}
-
-        {notice && <p role="status">{notice}</p>}
-
-      </section>
-    </main>
-  );
+export default function Account(props) {
+  return <main className="account-page"><AccountPanel {...props} /></main>;
 }

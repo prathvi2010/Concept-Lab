@@ -1,6 +1,8 @@
 import NumberLabSections from './NumberLabSections';
 import TrigReference from './TrigReference';
-import TrigExperiment from './TrigExperiment';
+import TrigExperiment, { UnitCircle } from './TrigExperiment';
+import GuidedLesson from './GuidedLesson';
+import { formatValue, ratio } from './trigMath';
 
 const triangleQuestions = [
   { prompt: 'The side opposite θ is 3 cm and the hypotenuse is 5 cm. What is sin θ?', options: ['3/5', '5/3', '4/5'], correct: 0, reason: 'Sine is opposite ÷ hypotenuse, so sin θ = 3/5.' },
@@ -26,8 +28,29 @@ const circleGuide = [
   { q: 'Why are there gaps in the tangent graph?', terms: ['gap','gaps','tangent','tan','undefined','asymptote'], a: 'Tangent is sin θ / cos θ. At 90° and 270°, cosine is zero, so there is no tangent value to plot.' },
 ];
 
+const UNIT_CIRCLE_GUIDE = [
+  ['Sine and cosine start as positive coordinates', 'First quadrant', 'The gold point turns counterclockwise. Its horizontal coordinate is cos θ and its vertical coordinate is sin θ.', 0, 60],
+  ['Cosine crosses zero at a quarter turn', 'Cross 90°', 'At 90°, the horizontal coordinate is zero, so tangent is undefined. It becomes negative as the point enters the second quadrant.', 60, 120],
+  ['Below the x-axis, sine is negative', 'Cross 180°', 'The point crosses the x-axis at 180°. Sine changes from positive to negative as the point goes below the axis.', 120, 235],
+  ['A full turn returns to the starting point', 'Complete the turn', 'After 270° the point lies in the fourth quadrant. At 360° the coordinates are again (1, 0).', 235, 360],
+];
+
+function UnitCircleLesson() {
+  return <GuidedLesson steps={UNIT_CIRCLE_GUIDE} renderFrame={({ index, progress }) => {
+    const [, , , from, to] = UNIT_CIRCLE_GUIDE[index];
+    const angle = Math.round(from + (to - from) * progress);
+    return <>
+      <div className="trig-guide-circle"><UnitCircle angle={angle} /></div>
+      <dl className="gauss-guide-values">
+        <div><dt>Angle</dt><dd>{angle}°</dd></div>
+        {['cos', 'sin', 'tan'].map(name => <div key={name}><dt>{name} θ</dt><dd>{formatValue(ratio(name, angle))}</dd></div>)}
+      </dl>
+    </>;
+  }} />;
+}
+
 export default function TrigonometryLab({ grade }) {
   const triangle = grade === 10;
-  return <NumberLabSections theme="trig-studio" visual={<TrigReference />} experiment={<TrigExperiment grade={grade} />}
+  return <NumberLabSections theme="trig-studio" visual={<>{!triangle && <UnitCircleLesson />}<TrigReference /></>} experiment={<TrigExperiment grade={grade} />}
     questions={triangle ? triangleQuestions : circleQuestions} guide={triangle ? triangleGuide : circleGuide} />;
 }

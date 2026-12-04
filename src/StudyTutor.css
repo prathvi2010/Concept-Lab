@@ -1,0 +1,33 @@
+
+.study-tutor { width: min(100% - 2rem, 1080px); margin: 1.25rem auto 2rem; }
+.study-dialog {
+  width: min(680px, 100% - 1.5rem); max-height: calc(100dvh - 1.5rem);
+  padding: clamp(1rem, 4vw, 1.7rem); border: 1px solid #7772ac; border-radius: 1.1rem;
+  background: #131a31; color: #f1f1ff; overflow: auto; overscroll-behavior: contain;
+}
+.study-dialog::backdrop { background: #07091aca; }
+.study-dialog > header { display: flex; justify-content: space-between; align-items: start; gap: .8rem; }
+.study-dialog h2, .study-dialog p { margin: 0 0 .65rem; }
+.study-dialog button { padding: .6rem .8rem; border: 1px solid #67618c; border-radius: .6rem; background: #252747; color: inherit; font: inherit; }
+.study-dialog button[aria-pressed="true"], .study-dialog button[type="submit"] { background: #b6a4fa; color: #181334; }
+.study-dialog button:disabled { opacity: .55; }
+.study-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .8rem; }
+.study-note { font-size: .83rem; color: #c4c1de; }
+.study-dialog textarea { display: block; width: 100%; margin-top: .3rem; padding: .65rem; border: 1px solid #67618c; border-radius: .6rem; background: #0b1126; color: inherit; font: inherit; }
+.study-messages article, .study-feedback { margin-block: .65rem; border-radius: .65rem; padding: .8rem; background: #222946; }
+.study-messages p { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: .35rem; }
+.study-messages article[data-role="user"] { background: #34305a; }
+.study-dialog fieldset { display: grid; gap: .55rem; margin-top: .8rem; min-inline-size: 0; border: 1px solid #67618c; }
+.study-dialog [role="alert"] { color: #ffb9c8; overflow-wrap: anywhere; }
+
+.study-dialog :is(button, textarea):focus-visible { outline: 2px solid #cbbfff; outline-offset: 3px; }
+.study-dialog button:not(:disabled) { cursor: pointer; }
+.study-dialog fieldset button { text-align: left; overflow-wrap: anywhere; }
+.study-dialog .study-progress { display: flex; align-items: center; gap: .6rem; margin-top: .8rem; }
+.study-progress::before {
+  content: ''; inline-size: .9rem; block-size: .9rem; flex: none;
+  border: 2px solid #67618c; border-top-color: #cbbfff; border-radius: 50%;
+  animation: study-spin .8s linear infinite;
+}
+@keyframes study-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .study-progress::before { animation: none; } }

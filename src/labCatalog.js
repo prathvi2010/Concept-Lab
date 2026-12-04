@@ -1,4 +1,4 @@
-import { class12Labs } from './class12Labs';
+import { class12Labs } from './class12Labs.js';
 
 function grade11(id, name, subject, chapter, source, description, topics = '') {
   const chapterNumber = Number(source.match(/(\d{2})\.pdf$/)?.[1]);

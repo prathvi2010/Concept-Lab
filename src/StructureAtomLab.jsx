@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import './StructureAtomLab.css';
 import QuantumOrbitalLab from './QuantumOrbitalLab';
+import GuidedLesson from './GuidedLesson';
+import StudyTutorButton from './StudyTutorButton';
 
 const ELEMENTS = [
   ['H', 'Hydrogen'], ['He', 'Helium'], ['Li', 'Lithium'], ['Be', 'Beryllium'], ['B', 'Boron'],
@@ -69,7 +71,7 @@ function getShells(electronCount) {
     const inShell = Math.min(remaining, capacity);
     remaining -= inShell;
     return inShell;
-  }).filter((count, index, all) => count > 0 || index === 0 && electronCount === 0);
+  }).filter((count, index) => count > 0 || index === 0 && electronCount === 0);
 }
 
 function ParticleAtom3D() {
@@ -278,6 +280,51 @@ function AtomModelScene({ model, bohrLevel, bohrFromLevel, bohrChange }) {
   );
 }
 
+const HYDROGEN_ENERGY = [-13.6, -3.4, -1.51];
+const HYDROGEN_LEVEL_Y = [204, 100, 72];
+const BOHR_GUIDE = [
+  ['Hydrogen starts at the lowest energy', 'Ground state', 'The mint dot marks n = 1. The three lines show allowed energies, with larger gaps near the bottom.', 1, 1],
+  ['Absorbing a photon raises the energy', 'Absorb a photon', 'A photon carrying 10.20 eV arrives. The electron changes from n = 1 to n = 2.', 1, 2],
+  ['Emitting a photon lowers the energy', 'Emit a photon', 'The electron returns from n = 2 to n = 1. The emitted photon carries away the same 10.20 eV.', 2, 1],
+];
+
+function BohrTransitionGuide() {
+  return <GuidedLesson steps={BOHR_GUIDE} renderFrame={({ index, progress }) => {
+    const [, , , from, to] = BOHR_GUIDE[index];
+    const absorbs = to > from;
+    const emits = from > to;
+    const changed = (absorbs || emits) && progress >= .5;
+    const level = changed ? to : from;
+    const y = HYDROGEN_LEVEL_Y[level - 1];
+    const gap = Math.abs(HYDROGEN_ENERGY[to - 1] - HYDROGEN_ENERGY[from - 1]);
+    const photonX = absorbs ? 44 + 165 * Math.min(1, progress * 2) : 211 + 168 * Math.max(0, progress * 2 - 1);
+    const showPhoton = (absorbs && !changed) || (emits && changed);
+    return <>
+      <svg className="bohr-guide-scene" viewBox="0 0 440 246" role="img"
+        aria-label={'Hydrogen energy levels with the electron at level ' + level}>
+        <text x="24" y="36" className="bohr-guide-axis">Energy (eV)</text>
+        {HYDROGEN_ENERGY.map((energy, slot) => (
+          <g key={energy} className={level === slot + 1 ? 'bohr-guide-level selected' : 'bohr-guide-level'}>
+            <line x1="101" y1={HYDROGEN_LEVEL_Y[slot]} x2="340" y2={HYDROGEN_LEVEL_Y[slot]} />
+            <text x="24" y={HYDROGEN_LEVEL_Y[slot] + 5}>{energy.toFixed(2)}</text>
+            <text x="357" y={HYDROGEN_LEVEL_Y[slot] + 5}>n = {slot + 1}</text>
+          </g>
+        ))}
+        <circle className="bohr-guide-electron" cx="210" cy={y} r={7 + (index === 0 ? 3 * Math.sin(Math.PI * progress) : 0)} />
+        {showPhoton && <path className="bohr-guide-photon" data-direction={absorbs ? 'in' : 'out'}
+          transform={'translate(' + photonX + ' ' + (absorbs ? HYDROGEN_LEVEL_Y[from - 1] : y) + ')'}
+          d="M -25 0 q 4 -10 8 0 t 8 0 t 8 0 t 8 0 t 8 0" />}
+      </svg>
+      <dl className="gauss-guide-values">
+        <div><dt>Electron level</dt><dd>n = {level}</dd></div>
+        <div><dt>Electron energy</dt><dd>{HYDROGEN_ENERGY[level - 1].toFixed(2)} eV</dd></div>
+        <div><dt>Photon energy</dt><dd>{gap ? gap.toFixed(2) + ' eV' : '—'}</dd></div>
+      </dl>
+    </>;
+  }} note={<><span>The lines represent energy levels. The animation represents a change of state.</span>{' '}
+    <a href="https://ncert.nic.in/textbook/pdf/kech102.pdf" target="_blank" rel="noreferrer">NCERT Class 11 Chemistry, Chapter 2 ↗</a></>} />;
+}
+
 function VisualizeAtom() {
   const [step, setStep] = useState(0);
   const [bohrLevel, setBohrLevel] = useState(1);
@@ -298,6 +345,7 @@ function VisualizeAtom() {
           </button>
         ))}
       </nav>
+      {current.id === 'bohr' && <BohrTransitionGuide />}
       {current.id === 'quantum' ? <QuantumOrbitalLab /> : current.id === 'oil-drop' ? <OilDropVisualization /> : <AtomModelScene model={current.id} bohrLevel={bohrLevel} bohrFromLevel={bohrFromLevel} bohrChange={bohrChange} />}
       {current.id === 'bohr' && (
         <div className="bohr-interaction">
@@ -333,11 +381,9 @@ function AtomBuilder() {
   const chargeLabel = charge === 0 ? 'Neutral' : `${Math.abs(charge)}${charge > 0 ? '+' : '-'}`;
   const shells = getShells(electrons);
   const radii = [42, 67, 92, 117];
-  let electronIndex = 0;
   const electronDots = shells.flatMap((count, shellIndex) => Array.from({ length: count }, (_, index) => {
     const angle = (index * 2 * Math.PI) / Math.max(count, 1) - Math.PI / 2 + shellIndex * 0.25;
-    const dot = { x: 170 + Math.cos(angle) * radii[shellIndex], y: 158 + Math.sin(angle) * radii[shellIndex], key: electronIndex };
-    electronIndex += 1;
+    const dot = { x: 170 + Math.cos(angle) * radii[shellIndex], y: 158 + Math.sin(angle) * radii[shellIndex], key: shellIndex + '-' + index };
     return dot;
   }));
 
@@ -436,10 +482,15 @@ function OilDropVisualization() {
     </section>
   );
 }
-function DeferredAtomTab({ mode }) {
+function AtomStudyPanel({ mode }) {
   const isPractice = mode === 'practice';
   return (
-    <section className="atom-deferred-panel"><span className="atom-eyebrow">PLANNED FOR A LATER STEP</span><h2>{isPractice ? 'Practice' : 'Ask a doubt'}</h2><p>{isPractice ? 'Chapter questions with AI-supported guidance will come after we choose the assistant or API.' : 'An AI doubt-solving assistant will be connected after we choose the assistant or API.'}</p><span className="atom-coming-badge">COMING LATER</span></section>
+    <section className="atom-deferred-panel">
+      <h2>{isPractice ? 'Practice' : 'Ask a doubt'}</h2>
+      <StudyTutorButton mode={isPractice ? 'quiz' : 'ask'}>
+        {isPractice ? 'Open AI practice' : 'Ask the tutor'}
+      </StudyTutorButton>
+    </section>
   );
 }
 
@@ -454,7 +505,7 @@ export default function StructureAtomLab() {
       <div className="atom-mode-tabs" role="group" aria-label="Structure of the Atom lab mode">{modes.map(([id, label]) => <button type="button" key={id} aria-pressed={mode === id} className={mode === id ? 'atom-mode-tab active' : 'atom-mode-tab'} onClick={() => setMode(id)}>{label}</button>)}</div>
       {mode === 'visualize' && <VisualizeAtom />}
       {mode === 'experiment' && <AtomBuilder />}
-      {(mode === 'practice' || mode === 'doubts') && <DeferredAtomTab mode={mode} />}
+      {(mode === 'practice' || mode === 'doubts') && <AtomStudyPanel mode={mode} />}
       <p className="atom-reference-note">Learning path follows the Class 11 Structure of Atom chapter: subatomic particles, atomic models, atomic and mass numbers, isotopes, energy levels and orbitals.</p>
     </section>
   );

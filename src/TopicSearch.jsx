@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { labs } from './labCatalog';
+import InterfaceIcon from './InterfaceIcon';
 import './TopicSearch.css';
 
 function words(text) {
@@ -19,10 +20,11 @@ function findLabs(query) {
   });
 }
 
-export default function TopicSearch({ query, onChange, onOpen }) {
+export default function TopicSearch({ query, onChange, onOpen, intro }) {
   const input = useRef(null);
   const searching = Boolean(query.trim());
   const matches = searching ? findLabs(query) : [];
+
   function clear() {
     onChange('');
     input.current.focus();
@@ -30,20 +32,23 @@ export default function TopicSearch({ query, onChange, onOpen }) {
 
   return (
     <section className="topic-search" role="search" aria-label="Search all labs">
-      <label className="topic-search-label" htmlFor="topic-query">Search topics across all classes</label>
-      <div className="topic-search-field">
-        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-          <circle cx="10" cy="10" r="6.5" /><path d="m15 15 5 5" />
-        </svg>
-        <input ref={input} id="topic-query" type="search" value={query}
-          placeholder="Try orbitals, sine or states of matter" onChange={e => onChange(e.target.value)} />
-        {query && <button type="button" className="topic-search-clear" onClick={clear}>Clear</button>}
-      </div>
+      <header className="class-picker-intro">
+        {intro}
+        <div className="topic-search-box">
+          <label className="topic-search-label" htmlFor="topic-query">Search topics</label>
+          <div className="topic-search-field">
+            <InterfaceIcon name="search" />
+            <input ref={input} id="topic-query" type="search" value={query}
+              placeholder="Try orbitals, sine, or states of matter" onChange={e => onChange(e.target.value)} />
+            {query && <button type="button" className="topic-search-clear" onClick={clear}>Clear</button>}
+          </div>
+        </div>
+      </header>
       <p className="topic-search-feedback" role="status">
         {searching && (matches.length ? `${matches.length} matching ${matches.length === 1 ? 'lab' : 'labs'}. Choose a class to open a lab.` : 'No matching labs. Try a broader topic or a subject like Chemistry.')}
       </p>
       {matches.length > 0 && <ul className="topic-search-results">
-        {matches.map(lab => <li key={lab.id} className="topic-search-result">
+        {matches.map(lab => <li key={lab.id} className="topic-search-result" data-subject={lab.subject}>
           <small className="topic-search-subject">{lab.subject}</small>
           <h2>{lab.name}</h2>
           <p className="topic-search-description">{lab.description}</p>
@@ -54,7 +59,7 @@ export default function TopicSearch({ query, onChange, onOpen }) {
                 if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
                 event.preventDefault();
                 onOpen(lab, grade);
-              }}>Class {grade} <span aria-hidden="true">→</span></a>)}
+              }}>Class {grade} <InterfaceIcon name="arrow" size={15} /></a>)}
           </div>
         </li>)}
       </ul>}

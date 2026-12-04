@@ -51,6 +51,40 @@
   margin-top: 8px;
 }
 
+.account-google-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 10px 12px;
+  border: 1px solid #747775;
+  border-radius: 10px;
+  background: #fff;
+  color: #1f1f1f;
+  font: 500 .875rem/1.25rem 'Google Sans', 'DM Sans', sans-serif;
+}
+
+.account-google-button img { flex: none; object-fit: contain; }
+.account-google-button:hover:enabled { background: #f2f4f8; }
+.account-google-button:disabled { opacity: .6; }
+
+.account-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted, #c3c4d0);
+  font-size: .875rem;
+}
+
+.account-divider::before,
+.account-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: #ffffff25;
+}
+
 .account-panel .back-button {
   justify-self: start;
   margin: 0;
@@ -69,3 +103,65 @@
     padding-inline: 8px;
   }
 }
+
+.lab-locked { display: grid; gap: .85rem; }
+.lab-locked .route-back { justify-self: start; }
+.lab-sign-in-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(450px, calc(100% - 1.5rem));
+  max-height: calc(100dvh - 1.5rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: #f4f3ff;
+  background: #101425;
+  border: 1px solid #a990ff5e;
+  border-radius: 20px;
+  padding: 0;
+  box-shadow: 0 22px 80px #020511bb;
+}
+.lab-sign-in-dialog::backdrop { background: #050713ba; backdrop-filter: blur(6px); }
+.lab-sign-in-dialog .account-panel { width: 100%; border: 0; padding-top: 3.1rem; }
+.lab-sign-in-close {
+  position: absolute;
+  top: .65rem;
+  right: .7rem;
+  width: 2.1rem;
+  height: 2.1rem;
+  color: inherit;
+  background: #242742;
+  border: 1px solid #ffffff29;
+  border-radius: 50%;
+  font: 600 1.45rem/1 system-ui;
+}
+.lab-sign-in-target { margin: -.5rem 0 0; }
+.account-links, .student-account-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; }
+.account-panel.student-account {
+  width: min(100%, 680px);
+  gap: 1.4rem;
+  background: radial-gradient(ellipse at top left, #292044, #101425 70%);
+}
+.student-account-header { display: flex; align-items: center; gap: 1rem; min-width: 0; }
+.student-account-header div { min-width: 0; }
+.student-account-header h1, .student-account-header p { margin: 0; }
+.student-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 3.5rem;
+  height: 3.5rem;
+  border-radius: 1rem;
+  background: #baafff;
+  color: #191635;
+  font: 700 1.5rem system-ui;
+}
+.student-account-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  gap: .7rem;
+  margin: 0;
+}
+.student-account-details div { min-width: 0; padding: .85rem; background: #080d1c95; border: 1px solid #ffffff18; border-radius: 10px; }
+.student-account-details dt { color: #b7b5d0; font-size: .84rem; }
+.student-account-details dd { margin: .25rem 0 0; overflow-wrap: anywhere; }
+.student-account-actions .hero-button { margin-top: 0; }

@@ -1,4 +1,14 @@
+import drawReserve from './ConservationReserve';
 import { useEffect, useRef, useState } from 'react';
+import CoulombMotion, { ChargeStage } from './CoulombMotion';
+import { coulombForce, forceDirection } from './coulombPhysics';
+import GaussMotion from './GaussMotion';
+import CapacitorMotion from './CapacitorMotion';
+import CircuitMotion, { CircuitDiagram } from './CircuitMotion';
+import GuidedLesson from './GuidedLesson';
+import GuidedScene from './GuidedScene';
+import { GAUSS_EPSILON, gaussCharges, gaussFlux, gaussNormalField } from './gaussPhysics';
+import StudyTutorButton from './StudyTutorButton';
 import './NcertLab.css';
 
 const sections = ['Summary', 'Visualize', 'Experiment', 'Practice'];
@@ -360,7 +370,7 @@ function LensSlider({ label, value, min, max, step = 1, onChange, unit = 'cm' })
     <label className="lens-slider">
       <span>{label}<output>{value} {unit}</output></span>
       <input type="range" min={min} max={max} step={step} value={value}
-        aria-valuetext={`${value} ${unit}`} onChange={event => onChange(Number(event.target.value))} />
+        aria-label={label} aria-valuetext={`${value} ${unit}`} onChange={event => onChange(Number(event.target.value))} />
     </label>
   );
 }
@@ -409,13 +419,13 @@ const LENS_TASKS = [
   },
 ];
 
-const lensGuideCases=[
-  {label:'Outside F',distance:4,heading:'The rays meet at a real image',note:'The refracted rays cross on the far side, below the principal axis. A screen placed there can catch the image.'},
-  {label:'At F',distance:2,heading:'The rays emerge parallel',note:'Both outgoing rays have the same slope. They have no finite crossing point.'},
-  {label:'Inside F',distance:1,heading:'Back-tracing reveals a virtual image',note:'The rays diverge after the lens. Their dashed backward extensions cross on the object side.'},
+const LENS_GUIDE_STEPS = [
+  ['Trace a real image', 'Outside F', 'Light from the arrow tip crosses on the far side of the lens. The image is inverted and can be caught on a screen.', 4],
+  ['Move the object to F', 'At F', 'The image moves away as the object approaches the focal point. At F the emerging rays are parallel, with no finite crossing.', 2],
+  ['Trace a virtual image', 'Inside F', 'The rays diverge after the lens. Dashed backward extensions show where they appear to come from, forming an upright virtual image.', 1],
 ];
 
-function drawLensGuide(context,width,height,view,distance) {
+function drawLensGuide(context,width,height,view,distance,time) {
   const plot=mathPlane(context,width,height,view,6.65,5.05);
   const focal=2;
   const image=solveLens(distance,focal,1);
@@ -431,6 +441,10 @@ function drawLensGuide(context,width,height,view,distance) {
   plot.point(tip,'#f4f6fb');
   plot.path([tip,[0,1],[4.65,1-4.65/focal]],{stroke:'#a5ffd0',weight:2.45});
   plot.path([tip,[4.65,-4.65/distance]],{stroke:'#ffd194',weight:2.45});
+  const pulseX = -distance + (time * 2.2 % (distance + 4.65));
+  const parallelY = pulseX < 0 ? 1 : 1 - pulseX / focal;
+  plot.point([pulseX,parallelY],'#ddfff0',4);
+  plot.point([pulseX,-pulseX/distance],'#fff1c9',4);
   if(image.imageDistance!==null){
     const x=image.imageDistance,y=image.imageHeight;
     if(x<0){
@@ -444,24 +458,21 @@ function drawLensGuide(context,width,height,view,distance) {
 }
 
 function LensGuide() {
-  const [index,choose]=useState(0);
-  const current=lensGuideCases[index];
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>Follow two rays from the arrow tip</h2>
-    <p>Choose where the object sits relative to the focal point, then trace what the lens does to each ray.</p>
-    <div className="lens-actions interference-screen" role="group" aria-label="Object relative to the focal point">
-      {lensGuideCases.map(({label},i)=><button type="button" key={label} aria-pressed={i===index} onClick={()=>choose(i)}>{label}</button>)}
-    </div>
-    <div className="hydrogen-visual-grid">
-      <OpticalScene initialView={SIDE_CAMERA} alternateView={MATH_CAMERA} alternateLabel="Oblique view"
-        label="Two principal rays through a convex lens with the focal points and image marked"
-        draw={(ctx,width,height,view)=>drawLensGuide(ctx,width,height,view,current.distance)} />
-      <div className="interference-explanation" role="status"><strong>{current.heading}</strong><p>{current.note}</p>
-        <p>Green enters parallel to the axis and bends through F′. Gold passes straight through the optical centre.</p>
-      </div>
-    </div>
-  </section>;
+  return <GuidedLesson steps={LENS_GUIDE_STEPS} renderFrame={({ index, progress, time }) => {
+    const from = LENS_GUIDE_STEPS[Math.max(0, index - 1)][3];
+    const target = LENS_GUIDE_STEPS[index][3];
+    const distance = progress > .9999 ? target : from + (target - from) * progress;
+    const result = solveLens(distance, 2, 1);
+    return <GuidedScene label={result.kind + ' with two rays through a convex lens'}
+      draw={(context, width, height) => drawLensGuide(context, width, height, SIDE_CAMERA, distance, time)}
+      readings={[
+        ['Object distance', (distance / 2).toFixed(2) + ' f'],
+        ['Image formation', result.kind],
+        ['Screen image', result.imageDistance > 0 ? 'Possible' : 'No finite screen image'],
+      ]} />;
+  }} note="Green enters parallel to the axis and bends through F′. Gold passes straight through the optical centre." />;
 }
+
 function ConvexLensLab({ lab }) {
   const [section, setSection] = useState('Visualize');
   const [state, setState] = useState(LENS_INITIAL);
@@ -751,10 +762,10 @@ function SlitPattern({ setup, openSlits, probe, onProbe, marks }) {
 }
 
 const INTERFERENCE_STOPS = [
-  { order: 0, label: 'Central bright fringe', path: '0', explanation: 'The paths are equal in length. The waves reach the screen in step, so their fields add to make a bright band.' },
-  { order: .25, label: 'Between bright and dark', path: '¼ λ', explanation: 'The waves arrive a quarter-cycle apart. The combined field oscillates with a smaller amplitude, giving half the maximum intensity.' },
-  { order: .5, label: 'First dark fringe', path: '½ λ', explanation: 'One path is half a wavelength longer. At every instant, one wave’s upward field equals the other’s downward field, so their sum is zero.' },
-  { order: 1, label: 'Next bright fringe', path: '1 λ', explanation: 'The longer path adds a whole cycle. The waves line up again, so the next bright fringe is as bright as the centre in this model.' },
+  { order: 0, label: 'Central bright fringe', explanation: 'The paths are equal in length. The waves reach the screen in step, so their fields add to make a bright band.' },
+  { order: .25, label: 'Between bright and dark', explanation: 'The waves arrive a quarter-cycle apart. The combined field oscillates with a smaller amplitude, giving half the maximum intensity.' },
+  { order: .5, label: 'First dark fringe', explanation: 'One path is half a wavelength longer. At every instant, one wave’s upward field equals the other’s downward field, so their sum is zero.' },
+  { order: 1, label: 'Next bright fringe', explanation: 'The longer path adds a whole cycle. The waves line up again, so the next bright fringe is as bright as the centre in this model.' },
 ];
 
 function fieldAt(time, order) {
@@ -808,68 +819,30 @@ function WaveTrace({ label, color, time, signal, span = 2 }) {
   );
 }
 
+const INTERFERENCE_STEPS = INTERFERENCE_STOPS.map(({ label, explanation }) => [label, label, explanation]);
+
 function InterferenceVisual() {
-  const [stop, setStop] = useState(0);
-  const [time, setTime] = useState(.25);
-  const [playing, setPlaying] = useState(false);
-  const { order, path, explanation } = INTERFERENCE_STOPS[stop];
-  const intensity = Math.round(100 * fringeIntensity(order, 2));
-
-  useEffect(() => {
-    if (!playing) return undefined;
-    let previous;
-    let frame;
-    function advance(timestamp) {
-      if (previous !== undefined) {
-        const increment = Math.min(timestamp - previous, 100) / 2500;
-        setTime(value => (value + increment) % 1);
-      }
-      previous = timestamp;
-      frame = requestAnimationFrame(advance);
-    }
-    frame = requestAnimationFrame(advance);
-    return () => cancelAnimationFrame(frame);
-  }, [playing]);
-
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>How two waves make a fringe</h2>
-      <p>Choose a point on the screen. Watch how the fields arriving from the two slits add at that point.</p>
-      <div className="interference-screen lens-actions" role="group" aria-label="Screen positions">
-        {INTERFERENCE_STOPS.map(({ label }, index) => (
-          <button type="button" key={label} aria-pressed={stop === index} onClick={() => setStop(index)}>{label}</button>
-        ))}
-      </div>
-      <div className="interference-light-strip" aria-hidden="true">
-        <i style={{ left: `${order * 100}%` }} />
-      </div>
-      <div className="interference-grid">
-        <figure className="interference-scope" aria-label="Three time traces showing the electric fields from slit 1, slit 2 and their sum on the same scale">
-          <WaveTrace label="Field from slit 1" color="#8ee9fa" time={time} signal={t => fieldAt(t, 0)} />
-          <WaveTrace label="Field from slit 2" color="#ffcf88" time={time} signal={t => fieldAt(t, order)} />
-          <WaveTrace label="Combined field" color="#c6f5a2" time={time} signal={t => fieldAt(t, 0) + fieldAt(t, order)} />
-          <figcaption>All three traces use the same scale. The dots show the fields at the current instant.</figcaption>
-        </figure>
-        <div className="interference-explanation">
-          <dl>
-            <div><dt>Path difference</dt><dd>{path}</dd></div>
-            <div><dt>Relative intensity</dt><dd>{intensity}%</dd></div>
-          </dl>
-          <p>{explanation}</p>
-        </div>
-      </div>
-      <div className="interference-playback lens-actions">
-        <button type="button" onClick={() => setPlaying(value => !value)}>{playing ? 'Pause' : 'Play slow motion'}</button>
-        <label className="lens-slider">
-          <span>Scrub through one wave cycle</span>
-          <input type="range" min="0" max="1" step=".01" value={time}
-            onChange={event => { setPlaying(false); setTime(Number(event.target.value)); }} />
-        </label>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={INTERFERENCE_STEPS} renderFrame={({ index, progress, time }) => {
+    const target = INTERFERENCE_STOPS[index].order;
+    const previous = INTERFERENCE_STOPS[Math.max(0, index - 1)].order;
+    const order = previous + (target - previous) * progress;
+    const intensity = Math.round(100 * fringeIntensity(order, 2));
+    const phase = time * .46 % 1;
+    return <>
+      <div className="interference-light-strip" aria-hidden="true"><i style={{ left: (6 + order * 88) + '%' }} /></div>
+      <figure className="interference-scope" aria-label="Three synchronized field traces">
+        <WaveTrace label="Field from slit 1" color="#8ee9fa" time={phase} signal={t => fieldAt(t, 0)} />
+        <WaveTrace label="Field from slit 2" color="#ffcf88" time={phase} signal={t => fieldAt(t, order)} />
+        <WaveTrace label="Fields added together" color="#c6f5a2" time={phase} signal={t => fieldAt(t, 0) + fieldAt(t, order)} />
+      </figure>
+      <dl className="gauss-guide-values">
+        <div><dt>Path difference</dt><dd>{order.toFixed(2)} λ</dd></div>
+        <div><dt>Relative intensity</dt><dd>{intensity}%</dd></div>
+        <div><dt>Fringe spacing</dt><dd>{fringeWidth(SLIT_START).toFixed(2)} mm</dd></div>
+      </dl>
+    </>;
+  }} note="The three traces use the same scale. The light strip shows where the probe is positioned between two bright fringes." />;
 }
-
 
 function DoubleSlitLab({ lab }) {
   const [section, setSection] = useState('Visualize');
@@ -919,7 +892,7 @@ function DoubleSlitLab({ lab }) {
       ) : section === 'Visualize' ? (
         <InterferenceVisual />
       ) : section === 'Practice' ? (
-        <PracticePlaceholder />
+        <AiPracticePanel />
       ) : (
         <section className="lens-workspace" aria-label="Experiment">
           <div className="lens-inquiry">
@@ -1001,8 +974,8 @@ function photoCurrent(voltage, intensity, maximum) {
   return intensity * collected;
 }
 
-function PracticePlaceholder() {
-  return <section className="lens-summary" aria-label="Practice"><h2>Practice</h2><p>Reserved for the AI practice experience.</p></section>;
+function AiPracticePanel() {
+  return <section className="lens-summary" aria-label="Practice"><h2>Practice</h2><StudyTutorButton mode="quiz">Open AI practice</StudyTutorButton></section>;
 }
 
 const PHOTO_OBSERVATIONS = [
@@ -1011,38 +984,34 @@ const PHOTO_OBSERVATIONS = [
   { label: 'Well above threshold', wavelength: 380, explanation: 'The metal requires the same escape energy. The additional photon energy increases the maximum kinetic energy.' },
 ];
 
+const PHOTO_STEPS = PHOTO_OBSERVATIONS.map(({ label, explanation }) => [label, label, explanation]);
+
 function PhotoEnergyVisual() {
-  const [observation, setObservation] = useState(0);
-  const { wavelength, explanation } = PHOTO_OBSERVATIONS[observation];
-  const { energy, work, maximum } = photoelectricState(wavelength, PHOTO_METALS[0].work);
-  const scale = 4;
-  return (
-    <section className="interference-visual photo-visual" aria-label="Visualize">
-      <h2>Where does one photon’s energy go?</h2>
-      <p>Compare three photons striking the same caesium surface. The work function is the minimum energy needed to escape.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Photon energy examples">
-        {PHOTO_OBSERVATIONS.map(({ label }, index) => <button type="button" key={label}
-          aria-pressed={index === observation} onClick={() => setObservation(index)}>{label}</button>)}
-      </div>
-      <figure className="photo-energy" aria-label={`Photon energy ${energy.toFixed(2)} electron volts. Work function ${work.toFixed(2)} electron volts. ${maximum > 0 ? 'Emission' : 'No emission'}.`}>
-        <div className="photo-energy-label"><strong>Incident photon</strong><span>{wavelength} nm · {energy.toFixed(2)} eV</span></div>
-        <div className="photo-energy-track"><div className="photo-energy-photon" style={{ width: `${energy / scale * 100}%` }} />
-          <i style={{ left: `${work / scale * 100}%` }} /></div>
-        <div className="photo-energy-label"><strong>Energy after absorption</strong>
-          <span>{maximum > 0 ? `Maximum kinetic energy ${maximum.toFixed(2)} eV` : 'No photoelectron'}</span></div>
-        <div className="photo-energy-track">
-          {maximum > 0 && <>
-            <div className="photo-energy-work" style={{ width: `${work / scale * 100}%` }} />
-            <div className="photo-energy-electron" style={{ width: `${maximum / scale * 100}%` }} />
-          </>}
-          <i style={{ left: `${work / scale * 100}%` }} />
+  return <GuidedLesson steps={PHOTO_STEPS} renderFrame={({ index, localTime }) => {
+    const { wavelength } = PHOTO_OBSERVATIONS[index];
+    const setup = { ...PHOTO_START, wavelength };
+    const result = photoelectricState(wavelength, PHOTO_METALS[0].work);
+    const { energy, work, maximum } = result;
+    return <GuidedScene label={wavelength + ' nanometre light striking caesium. ' + (maximum > 0 ? 'Electrons are emitted.' : 'No electrons escape.')}
+      draw={(context, width, height) => drawPhotoTube(context, width, height, PHOTO_CAMERA, setup, result, localTime)}
+      readings={[
+        ['Photon energy', energy.toFixed(2) + ' eV'],
+        ['Work function', work.toFixed(2) + ' eV'],
+        ['Maximum kinetic energy', maximum > 0 ? maximum.toFixed(2) + ' eV' : 'No emission'],
+      ]}>
+      <div className="photo-energy">
+        <div className="photo-energy-label"><strong>Incident photon</strong><span>{wavelength} nm</span></div>
+        <div className="photo-energy-track" aria-hidden="true">
+          <div className="photo-energy-photon" style={{ width: energy / 4 * 100 + '%' }} />
+          <i style={{ left: work / 4 * 100 + '%' }} />
         </div>
-        <div className="photo-energy-axis" aria-hidden="true">{[0, 1, 2, 3, 4].map(value => <span key={value}>{value} eV</span>)}</div>
-        <figcaption>Dashed marker = caesium’s work function ({work.toFixed(2)} eV). Amber = escape energy. Green = remaining kinetic energy.</figcaption>
-      </figure>
-      <p className="photo-observation" role="status">{explanation}</p>
-    </section>
-  );
+        {maximum > 0 && <div className="photo-energy-track" aria-hidden="true">
+          <div className="photo-energy-work" style={{ width: work / 4 * 100 + '%' }} />
+          <div className="photo-energy-electron" style={{ width: maximum / 4 * 100 + '%' }} />
+        </div>}
+      </div>
+    </GuidedScene>;
+  }} note="The dashed marker shows the escape threshold. Amber is energy needed to escape. Green is the maximum energy left as motion." />;
 }
 
 function drawPhotoTube(context, width, height, view, setup, result, tick) {
@@ -1273,7 +1242,7 @@ function PhotoelectricLab({ lab }) {
       </section>}
       {section === 'Visualize' && <PhotoEnergyVisual />}
       {section === 'Experiment' && <PhotoExperiment setup={setup} setSetup={setSetup} readings={readings} setReadings={setReadings} />}
-      {section === 'Practice' && <PracticePlaceholder />}
+      {section === 'Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -1306,44 +1275,22 @@ const HYDROGEN_EXAMPLES = [
   { initial: 2, final: 3, label: 'Climb to level 3', note: 'The reverse transition absorbs a photon of the same energy and wavelength.' },
 ];
 
-function HydrogenVisual() {
-  const [example, setExample] = useState(0);
-  const { initial, final, note } = HYDROGEN_EXAMPLES[example];
-  const transition = hydrogenTransition(initial, final);
-  const y = level => hydrogenEnergy(level) / -13.6 * 86 + 6;
-  const top = Math.min(y(initial), y(final));
-  const drop = transition.type === 'Emission';
+const HYDROGEN_STEPS = HYDROGEN_EXAMPLES.map(({ label, note }) => [label, label, note]);
 
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Each photon carries the gap between two levels</h2>
-      <p>Follow a jump on the energy ladder. Compare a large gap, a smaller gap and the same jump in reverse.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Example transitions">
-        {HYDROGEN_EXAMPLES.map(({ label }, index) => <button type="button" key={label} aria-pressed={example === index}
-          onClick={() => setExample(index)}>{label}</button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <div className="hydrogen-ladder" role="img"
-          aria-label={`${transition.type} from level ${initial} to level ${final}. Levels become closer together as energy increases towards zero.`}>
-          <span className="hydrogen-limit">0 eV · ionisation limit</span>
-          {[1, 2, 3].map(level => <div key={level} className="hydrogen-level"
-            data-active={level === initial || level === final} style={{ top: `${y(level)}%` }}>
-            <span>n = {level}</span><span>{hydrogenEnergy(level).toFixed(2)} eV</span>
-          </div>)}
-          <i key={example} className={`hydrogen-jump ${drop ? 'hydrogen-jump-down' : 'hydrogen-jump-up'}`}
-            style={{ top: `${top}%`, height: `${Math.abs(y(initial) - y(final))}%`, color: hydrogenLineColor(transition) }} />
-        </div>
-        <div className="interference-explanation">
-          <dl>
-            <div><dt>Transition</dt><dd>n = {initial} → {final}</dd></div>
-            <div><dt>Photon energy</dt><dd>{transition.energy.toFixed(2)} eV</dd></div>
-            <div><dt>{transition.type} wavelength</dt><dd>{transition.wavelength.toFixed(1)} nm</dd></div>
-          </dl>
-          <p role="status">{note}</p>
-        </div>
-      </div>
-    </section>
-  );
+function HydrogenVisual() {
+  return <GuidedLesson steps={HYDROGEN_STEPS} renderFrame={({ index, localTime }) => {
+    const { initial, final } = HYDROGEN_EXAMPLES[index];
+    const transition = hydrogenTransition(initial, final);
+    const progress = Math.min(1, localTime / 2.7);
+    const active = progress >= .48 ? final : initial;
+    return <GuidedScene label={transition.type + ' between levels ' + initial + ' and ' + final}
+      draw={(context, width, height) => drawHydrogenAtom(context, width, height, HYDROGEN_TOP, initial, transition, progress)}
+      readings={[
+        ['Occupied level', 'n = ' + active],
+        ['Photon energy', transition.energy.toFixed(2) + ' eV'],
+        [transition.type + ' wavelength', transition.wavelength.toFixed(1) + ' nm'],
+      ]} />;
+  }} note="The rings show the historical Bohr model. The highlighted level switches at the photon event. The wave packet is a visual cue." />;
 }
 
 function drawHydrogenAtom(context, width, height, view, initial, observed, progress) {
@@ -1568,7 +1515,7 @@ function HydrogenLab({ lab }) {
       </section>}
       {section === 'Visualize' && <HydrogenVisual />}
       {section === 'Experiment' && <HydrogenExperiment setup={setup} update={setSetup} />}
-      {section === 'Practice' && <PracticePlaceholder />}
+      {section === 'Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -1602,45 +1549,37 @@ function bindingEnergy({ a, z, mass }) {
   return { neutrons, separated, defect, total, average: total / a };
 }
 
+const BINDING_STEPS = [
+  ['Start with a helium-4 nucleus', 'Bound state', 'Two protons and two neutrons form a bound system. The rest mass is lower than the sum of the separated parts.'],
+  ['Supply the binding energy', 'Separate', 'The drawing spreads out the four nucleons to compare the endpoints. The mass difference multiplied by c² is the energy required to separate the nucleus.'],
+  ['Compare energy per nucleon', 'Divide by four', 'Divide the total binding energy by the four nucleons to compare nuclei of different sizes.'],
+];
+
 function BindingVisual() {
-  const [separated, setSeparated] = useState(false);
   const helium = NUCLEI.find(nucleus => nucleus.a === 4);
   const energy = bindingEnergy(helium);
-
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Separating a nucleus takes energy</h2>
-      <p>Switch between a helium-4 nucleus and its four separated nucleons. Watch how the rest mass changes between the two states.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Helium-4 configuration">
-        <button type="button" aria-pressed={!separated} onClick={() => setSeparated(false)}>Bound nucleus</button>
-        <button type="button" aria-pressed={separated} onClick={() => setSeparated(true)}>Separated nucleons</button>
-      </div>
-      <div className="hydrogen-visual-grid">
-        <figure className="binding-figure">
-          <div className="binding-cluster" aria-hidden="true" data-separated={separated}>
-            {[['P', -1, -1], ['N', 1, -1], ['N', -1, 1], ['P', 1, 1]].map(([kind, x, y], index) =>
-              <span key={index} className={`binding-sphere binding-${kind}`} style={{ '--x': x, '--y': y }}>{kind}</span>)}
-          </div>
-          <figcaption>{separated ? 'Two separated protons and two separated neutrons' : 'Two protons and two neutrons bound together'}</figcaption>
-          <div className="binding-mass-detail">
-            <strong>Zoom in on the mass difference</strong>
-            <div className="binding-mass-track" aria-hidden="true"><i data-separated={separated} /></div>
-            <span>Bound mass</span><span>Mass of separated parts</span>
-          </div>
-        </figure>
-        <div className="interference-explanation">
-          <dl>
-            <div><dt>Mass defect Δm</dt><dd>{energy.defect.toFixed(5)} u</dd></div>
-            <div><dt>Energy to separate all four</dt><dd>{energy.total.toFixed(2)} MeV</dd></div>
-            <div><dt>Energy per nucleon</dt><dd>{energy.average.toFixed(2)} MeV</dd></div>
-          </dl>
-          <p role="status">{separated
-            ? 'The separated parts have the greater total rest mass. The energy supplied to separate them equals the mass difference times c².'
-            : 'The bound state has the lower rest mass. Forming it from free nucleons releases energy.'}</p>
+  return <GuidedLesson steps={BINDING_STEPS} renderFrame={({ index, progress }) => {
+    const spread = index === 0 ? 0 : index === 1 ? progress : 1;
+    return <>
+      <figure className="binding-figure" aria-label="Four nucleons in helium-4, shown bound and then separated">
+        <div className="binding-cluster" aria-hidden="true" style={{ '--separation': (1.2 + spread * 2.1) + 'rem' }}>
+          {[['P', -1, -1], ['N', 1, -1], ['N', -1, 1], ['P', 1, 1]].map(([kind, x, y]) =>
+            <span key={x + ',' + y} className={'binding-sphere binding-' + kind} style={{ '--x': x, '--y': y }}>{kind}</span>)}
         </div>
-      </div>
-    </section>
-  );
+        <figcaption>P = proton. N = neutron.</figcaption>
+        <div className="binding-mass-detail">
+          <strong>Compare the two masses</strong>
+          <div className="binding-mass-track" aria-hidden="true"><i style={{ left: 10 + spread * 80 + '%' }} /></div>
+          <span>Bound · {helium.mass.toFixed(5)} u</span><span>Separated · {energy.separated.toFixed(5)} u</span>
+        </div>
+      </figure>
+      <dl className="gauss-guide-values">
+        <div><dt>Mass difference</dt><dd>{energy.defect.toFixed(5)} u</dd></div>
+        <div><dt>Total binding energy</dt><dd>{energy.total.toFixed(2)} MeV</dd></div>
+        <div><dt>Per nucleon</dt><dd>{energy.average.toFixed(2)} MeV</dd></div>
+      </dl>
+    </>;
+  }} note="The drawing compares a bound nucleus and separated nucleons. The mass calculation uses atomic masses so the electron counts cancel." />;
 }
 
 function nucleusPoints(a, z) {
@@ -1827,14 +1766,13 @@ function BindingLab({ lab }) {
       </section>}
       {section === 'Visualize' && <BindingVisual />}
       {section === 'Experiment' && <BindingExperiment isotope={isotope} onSelect={setIsotope} readings={readings} setReadings={setReadings} />}
-      {section === 'Practice' && <PracticePlaceholder />}
+      {section === 'Practice' && <AiPracticePanel />}
     </article>
   );
 }
 
 
 const DIODE_LAB = 'class-12-leph1-the-p-n-junction-diode';
-const DIODE_CAMERA = { yaw: -.36, pitch: .35 };
 const DIODE_MAX = .85;
 const DIODE_MIN = -DIODE_MAX;
 const DIODE_THERMAL_FACTOR = .0517;
@@ -1853,93 +1791,44 @@ function diodeCurrentText(current) {
 }
 
 const BIAS_CASES = [
-  { name: 'Zero bias', voltage: 0, terminals: 'No battery bias', motion: 'Diffusion and drift balance, making the net current zero.' },
-  { name: 'Forward bias', voltage: .7, terminals: 'p positive · n negative', motion: 'The depletion region narrows. Holes move from p to n and electrons move from n to p, both contributing to forward current.' },
-  { name: 'Reverse bias', voltage: -1, terminals: 'p negative · n positive', motion: 'The depletion region widens. Most majority carriers stay on their own sides, leaving a small minority-carrier current.' },
+  ['Balance at zero bias', 'Zero bias', 'A depletion region forms at the junction. Diffusion and drift balance, so the net current is zero.', 0],
+  ['Narrow the barrier', 'Forward bias', 'A positive voltage on the p side narrows the depletion region. Holes move p to n and electrons move n to p.', .7],
+  ['Widen the barrier', 'Reverse bias', 'A negative voltage on the p side widens the depletion region. Most majority carriers remain on their own side. A small reverse current remains.', -.75],
 ];
 
-function DiodeVisual() {
-  const [selected, setSelected] = useState(0);
-  const example = BIAS_CASES[selected];
-  const width = junctionWidth(example.voltage) * 1.8;
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Bias changes the junction barrier</h2>
-      <p>Compare the same junction at equilibrium and with the battery connected in each direction.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Bias examples">
-        {BIAS_CASES.map(({ name }, index) => <button type="button" key={name} aria-pressed={selected === index}
-          onClick={() => setSelected(index)}>{name}</button>)}
-      </div>
-      <div className="diode-cross-section" role="img" aria-label={`${example.name}. ${example.terminals}.`} style={{ '--depletion': `${width}%` }}>
-        <div className="diode-side diode-p"><strong>p-type</strong><span aria-hidden="true">+ + +</span><small>Mobile holes</small></div>
-        <div className="diode-side diode-n"><strong>n-type</strong><span aria-hidden="true">− − −</span><small>Mobile electrons</small></div>
-        <div className="diode-depletion"><span aria-hidden="true">− −</span><span aria-hidden="true">+ +</span></div>
-      </div>
-      <p className="diode-caption">Centre band = depletion region. Its − and + signs are fixed ions. The particles outside it represent mobile charge carriers.</p>
-      <div className="interference-explanation" role="status">
-        <strong>{example.terminals}</strong><p>{example.motion}</p>
-      </div>
-    </section>
-  );
+function JunctionSlice({ voltage, time }) {
+  const width = junctionWidth(voltage) * 1.8;
+  const bias = voltage > 0 ? 'Forward bias' : voltage < 0 ? 'Reverse bias' : 'Zero bias';
+  return <div className="diode-cross-section diode-motion" role="img"
+    aria-label={bias + '. Cross section of a p–n junction with a depletion region.'} style={{ '--depletion': width + '%' }}>
+    <div className="diode-side diode-p"><strong>p-type</strong></div>
+    <div className="diode-side diode-n"><strong>n-type</strong></div>
+    <div className="diode-depletion" aria-hidden="true"><span>− −</span><span>+ +</span></div>
+    {Array.from({ length: 4 }, (_, i) => {
+      const t = (time * .55 + i * .22) % 1;
+      const crosses = voltage >= .34;
+      const left = crosses ? 12 + t * 76 : 8 + t * (38 - width / 2);
+      return <div key={i} aria-hidden="true">
+        <i className="diode-carrier diode-hole" style={{ left: left + '%', top: (53 + i % 2 * 11) + '%' }}>+</i>
+        <i className="diode-carrier diode-electron" style={{ left: 100 - left + '%', top: (73 + i % 2 * 11) + '%' }}>−</i>
+      </div>;
+    })}
+  </div>;
 }
 
-function drawJunction(context, width, height, view, voltage) {
-  context.clearRect(0, 0, width, height);
-  const scale = Math.min(width / 168, height / 85);
-  const cos = Math.cos(view.yaw);
-  const sin = Math.sin(view.yaw);
-  const edge = junctionWidth(voltage);
-  const project = ([x, y, z]) => {
-    const depth = z * cos - x * sin;
-    return [width / 2 + scale * (x * cos + z * sin),
-      height * .52 + scale * (depth * Math.sin(view.pitch) - y * Math.cos(view.pitch))];
-  };
-
-  function face(points, fill, border) {
-    context.beginPath();
-    points.forEach((point, index) => {
-      const [x, y] = project(point);
-      if (index === 0) context.moveTo(x, y);
-      else context.lineTo(x, y);
-    });
-    context.closePath();
-    context.fillStyle = fill;
-    context.fill();
-    context.lineWidth = 1;
-    context.strokeStyle = border;
-    context.stroke();
-  }
-
-  const regions = [
-    [-61, -edge, '#774b67', '#9f6083'],
-    [-edge, edge, '#55546d', '#77758d'],
-    [edge, 61, '#315771', '#417a99'],
-  ];
-  for (const [start, end, front, top] of regions) {
-    face([[start, -16, 13], [start, 16, 13], [end, 16, 13], [end, -16, 13]], front, '#adc5dc');
-    face([[start, 16, -13], [end, 16, -13], [end, 16, 13], [start, 16, 13]], top, '#adc5dc');
-  }
-  if (sin < 0) face([[61, -16, -13], [61, 16, -13], [61, 16, 13], [61, -16, 13]], '#25445f', '#adc5dc');
-  if (sin > 0) face([[-61, -16, -13], [-61, 16, -13], [-61, 16, 13], [-61, -16, 13]], '#623b55', '#adc5dc');
-
-  function label(text, world, color = '#e1efff') {
-    context.font = '600 12px system-ui';
-    context.textAlign = 'center';
-    context.fillStyle = color;
-    context.fillText(text, ...project(world));
-  }
-
-  const hole = voltage > 0 ? -edge - 9 : -48;
-  const electron = -hole;
-  label('p-type', [-43, 27, 13]);
-  label('n-type', [43, 27, 13]);
-  label('Depletion region', [0, -28, 13]);
-  for (const y of [-9, 2, 12]) {
-    label('+', [hole, y, 13], '#ffd6aa');
-    label('−', [electron, y, 13], '#adeaff');
-    label('−', [-edge * .55, y, 13], '#f4eaff');
-    label('+', [edge * .55, y, 13], '#f4eaff');
-  }
+function DiodeVisual() {
+  return <GuidedLesson steps={BIAS_CASES} renderFrame={({ index, progress, time }) => {
+    const start = BIAS_CASES[Math.max(0, index - 1)][3];
+    const voltage = start + (BIAS_CASES[index][3] - start) * progress;
+    return <>
+      <JunctionSlice voltage={voltage} time={time} />
+      <dl className="gauss-guide-values">
+        <div><dt>Junction voltage</dt><dd>{voltage.toFixed(2)} V</dd></div>
+        <div><dt>Current</dt><dd>{diodeCurrentText(diodeCurrent(voltage))}</dd></div>
+        <div><dt>Depletion width</dt><dd>{(junctionWidth(voltage) / junctionWidth(0)).toFixed(2)} × at zero bias</dd></div>
+      </dl>
+    </>;
+  }} note="The coloured markers show selected majority carriers. The signs inside the shaded depletion region are fixed ions." />;
 }
 
 function DiodePlot({ points, voltage }) {
@@ -1976,9 +1865,7 @@ function DiodeExperiment({ voltage, setVoltage, points, setPoints }) {
         <p>Record −0.75 V and +0.75 V, then take readings between +0.5 V and +0.85 V to see how rapidly the current rises.</p></div>
       <div className="lens-grid">
         <div>
-          <OpticalScene initialView={DIODE_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Side view"
-            label={`Rotatable p–n junction model. ${bias}.`}
-            draw={(context, width, height, view) => drawJunction(context, width, height, view, voltage)} />
+          <JunctionSlice voltage={voltage} time={0} />
           <DiodePlot points={points} voltage={voltage} />
           {points.length > 0 && <div className="photo-table"><table><caption>Recorded current measurements</caption>
             <thead><tr><th scope="col">Junction voltage</th><th scope="col">Signed current</th></tr></thead>
@@ -2037,122 +1924,16 @@ function DiodeLab({ lab }) {
       </section>}
       {section === 'Visualize' && <DiodeVisual />}
       {section === 'Experiment' && <DiodeExperiment voltage={voltage} setVoltage={setVoltage} points={points} setPoints={setPoints} />}
-      {section === 'Practice' && <PracticePlaceholder />}
+      {section === 'Practice' && <AiPracticePanel />}
     </article>
   );
 }
 
 
 const COULOMB_LAB = 'class-12-leph1-coulomb-force';
-const COULOMB_CAMERA = { yaw: -.3, pitch: .32 };
 const CHARGE_START = { left: 2, right: -2, distance: 1 };
 const CHARGE_MIN_DISTANCE = .25;
 const CHARGE_MAX_DISTANCE = 2;
-const COULOMB_MN = 8.9875517923; // k converted for μC, m and mN
-
-function coulombForce({ left, right, distance }) {
-  return COULOMB_MN * left * right / distance ** 2;
-}
-
-function forceDirection(signedForce) {
-  return signedForce > 0 ? 'Repulsion' : signedForce < 0 ? 'Attraction' : 'Zero force';
-}
-
-function chargeText(charge) {
-  return charge > 0 ? `+${charge}` : String(charge).replace('-', '−');
-}
-
-function CoulombVisual() {
-  const [opposite, setOpposite] = useState(false);
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Distance changes strength. Charge signs change direction.</h2>
-      <p>Compare the same two charges at three distances. Each pair feels equal forces in opposite directions.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Charge signs">
-        <button type="button" aria-pressed={!opposite} onClick={() => setOpposite(false)}>Like charges</button>
-        <button type="button" aria-pressed={opposite} onClick={() => setOpposite(true)}>Unlike charges</button>
-      </div>
-      <div className="coulomb-comparison">
-        {[1, 2, 3].map(gap => (
-          <figure key={gap} className="coulomb-example">
-            <div className="coulomb-pair" aria-hidden="true" style={{ '--gap': `${1.45 * gap}rem` }}>
-              <i className={`coulomb-demo-arrow ${opposite ? '' : 'outward'}`} />
-              <span className="coulomb-positive">+</span>
-              <span className={opposite ? 'coulomb-negative' : 'coulomb-positive'}>{opposite ? '−' : '+'}</span>
-              <i className={`coulomb-demo-arrow ${opposite ? 'outward' : ''}`} />
-            </div>
-            <figcaption><strong>{gap === 1 ? 'r' : `${gap}r`}</strong>
-              <span>{gap === 1 ? 'Full reference force' : `1/${gap ** 2} of the reference force`}</span>
-            </figcaption>
-            <div className="coulomb-comparison-meter" aria-hidden="true"><i style={{ width: `${100 / gap ** 2}%` }} /></div>
-          </figure>
-        ))}
-      </div>
-      <p className="coulomb-explanation" role="status">{opposite ? 'Unlike charges attract' : 'Like charges repel'}. Tripling the distance leaves one ninth of the force.</p>
-    </section>
-  );
-}
-
-function drawChargeTrack(context, width, height, view, setup) {
-  context.clearRect(0, 0, width, height);
-  const scale = Math.min(width / 206, height / 87);
-  const cos = Math.cos(view.yaw);
-  const sin = Math.sin(view.yaw);
-  const offset = setup.distance * 30;
-  const signed = coulombForce(setup);
-
-  function project([x, y, z = 0]) {
-    return [width / 2 + scale * (x * cos + z * sin),
-      height * .49 + scale * ((z * cos - x * sin) * Math.sin(view.pitch) - y * Math.cos(view.pitch))];
-  }
-
-  function line(start, end, color, weight = 1) {
-    context.beginPath();
-    context.moveTo(...project(start));
-    context.lineTo(...project(end));
-    context.strokeStyle = color;
-    context.lineWidth = weight;
-    context.stroke();
-  }
-
-  function label(text, point, color = '#d8e8f9') {
-    context.fillStyle = color;
-    context.font = '600 12px system-ui';
-    context.textAlign = 'center';
-    context.fillText(text, ...project(point));
-  }
-
-  for (const z of [-13, 0, 13]) line([-85, -18, z], [85, -18, z], '#426079');
-  for (let x = -80; x <= 80; x += 10) line([x, -18, -13], [x, -18, 13], '#314b62');
-  line([-offset, -26], [offset, -26], '#99b6d4');
-  for (const x of [-offset, offset]) {
-    line([x, -23], [x, -29], '#99b6d4');
-    line([x, -18], [x, -7], '#8babc8', 2);
-  }
-  label(`${setup.distance.toFixed(2)} m`, [0, -35]);
-
-  for (const [x, charge, name, side] of [[-offset, setup.left, 'q₁', -1], [offset, setup.right, 'q₂', 1]]) {
-    const [px, py] = project([x, 0]);
-    const radius = Math.max(9, scale * 5.5);
-    const gradient = context.createRadialGradient(px - radius * .3, py - radius * .3, 0, px, py, radius);
-    gradient.addColorStop(0, '#fff');
-    gradient.addColorStop(.42, charge > 0 ? '#ffbc82' : charge < 0 ? '#77d8ff' : '#afbacb');
-    gradient.addColorStop(1, charge > 0 ? '#a85238' : charge < 0 ? '#28568a' : '#46576d');
-    context.beginPath();
-    context.arc(px, py, radius, 0, 2 * Math.PI);
-    context.fillStyle = gradient;
-    context.fill();
-    label(charge > 0 ? '+' : charge < 0 ? '−' : '0', [x, -1], '#101b2a');
-    label(`${name} ${chargeText(charge)} μC`, [x, 13]);
-    if (signed !== 0) {
-      const arrowLength = 6 + 23 * Math.log1p(Math.abs(signed)) / Math.log1p(3600);
-      const direction = side * Math.sign(signed);
-      const tip = x + direction * arrowLength;
-      line([x, 23], [tip, 23], '#aaf5b8', 2);
-      for (const y of [20.5, 25.5]) line([tip, 23], [tip - direction * 3, y], '#aaf5b8', 2);
-    }
-  }
-}
 
 function CoulombGraph({ setup, readings }) {
   const range = CHARGE_MAX_DISTANCE - CHARGE_MIN_DISTANCE;
@@ -2188,6 +1969,8 @@ function CoulombGraph({ setup, readings }) {
 function CoulombExperiment({ setup, setSetup, readings, setReadings }) {
   const signed = coulombForce(setup);
   const recorded = readings.includes(setup.distance);
+  const maxForce = coulombForce({ left: 3, right: 3, distance: CHARGE_MIN_DISTANCE });
+  const arrowStrength = Math.log1p(Math.abs(signed)) / Math.log1p(maxForce);
 
   function change(key, value) {
     setSetup(current => ({ ...current, [key]: value }));
@@ -2195,16 +1978,18 @@ function CoulombExperiment({ setup, setSetup, readings, setReadings }) {
   }
 
   return (
-    <section className="lens-workspace" aria-label="Experiment">
+    <section className="lens-workspace coulomb-experiment" aria-label="Experiment">
       <div className="lens-inquiry"><h2>Test the inverse-square law</h2>
         <p>Record the force at 0.50 m, 1.00 m and 1.50 m. Then reverse one charge and watch what happens to the force arrows.</p></div>
       <div className="lens-grid">
-        <div>
-          <OpticalScene initialView={COULOMB_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Side view"
-            label={`Rotatable two-charge track. ${forceDirection(signed)} at a separation of ${setup.distance} metres.`}
-            draw={(context, width, height, view) => drawChargeTrack(context, width, height, view, setup)} />
-          <p className="lens-optics-note">Green arrows show force direction. Their lengths use a compressed scale to stay visible.</p>
-          <CoulombGraph setup={setup} readings={readings} />
+        <div className="coulomb-measurement">
+          <ChargeStage setup={setup} signed={signed} strength={arrowStrength} spacing={36} />
+          <dl className="lens-readouts">
+            <div><dt>Interaction</dt><dd>{forceDirection(signed)}</dd></div>
+            <div><dt>Force on left charge</dt><dd>{Math.abs(signed).toFixed(2)} mN {signed > 0 ? '←' : signed < 0 ? '→' : ''}</dd></div>
+            <div><dt>Force on right charge</dt><dd>{Math.abs(signed).toFixed(2)} mN {signed > 0 ? '→' : signed < 0 ? '←' : ''}</dd></div>
+          </dl>
+          <p className="lens-optics-note">The arrows use a compressed length scale. Use the measurements to compare force magnitudes.</p>
         </div>
         <aside className="lens-controls" aria-label="Charge and distance controls">
           <div className="lens-controls-header"><h2>Track controls</h2>
@@ -2214,6 +1999,12 @@ function CoulombExperiment({ setup, setSetup, readings, setReadings }) {
           <LensSlider label="Right charge q₂" value={setup.right} min={-3} max={3} step={.25} unit="μC" onChange={value => change('right', value)} />
           <LensSlider label="Separation" value={setup.distance} min={CHARGE_MIN_DISTANCE} max={CHARGE_MAX_DISTANCE} step={.05}
             unit="m" onChange={value => change('distance', value)} />
+          <div className="coulomb-distance-presets" role="group" aria-label="Separation presets">
+            {[.5, 1, 1.5].map(distance => (
+              <button type="button" key={distance} aria-pressed={distance === setup.distance}
+                onClick={() => change('distance', distance)}>{distance.toFixed(2)} m</button>
+            ))}
+          </div>
           <div className="lens-actions photo-motion">
             <button type="button" disabled={setup.right === 0} onClick={() => change('right', -setup.right)}>Reverse q₂</button>
             <button type="button" disabled={recorded} onClick={() => setReadings(items => [...items, setup.distance].sort((a, b) => a - b))}>
@@ -2223,12 +2014,8 @@ function CoulombExperiment({ setup, setSetup, readings, setReadings }) {
           </div>
           <p className="lens-optics-note">The graph follows the current charge pair. Changing either charge starts a new set of readings.</p>
         </aside>
+        <CoulombGraph setup={setup} readings={readings} />
       </div>
-      <dl className="lens-readouts">
-        <div><dt>Interaction</dt><dd>{forceDirection(signed)}</dd></div>
-        <div><dt>Force on left charge</dt><dd>{Math.abs(signed).toFixed(2)} mN {signed > 0 ? '←' : signed < 0 ? '→' : ''}</dd></div>
-        <div><dt>Force on right charge</dt><dd>{Math.abs(signed).toFixed(2)} mN {signed > 0 ? '→' : signed < 0 ? '←' : ''}</dd></div>
-      </dl>
     </section>
   );
 }
@@ -2242,7 +2029,7 @@ function CoulombLab({ lab }) {
       <header className="lab-heading"><div>
         <span className="tag">CLASS 12 PHYSICS · ELECTRIC CHARGES AND FIELDS</span>
         <h1>Coulomb Force</h1>
-        <p>Move two charges along a track and measure how strongly they push or pull on each other.</p>
+        <p>See how charge and distance change the push or pull between two particles.</p>
       </div></header>
       <nav className="lab-tabs" aria-label="Topic sections">
         {sections.map(label => <button type="button" key={label} aria-pressed={section === label}
@@ -2258,9 +2045,9 @@ function CoulombLab({ lab }) {
         <p>The spheres mark the locations of point charges. The model treats zero charge as zero Coulomb force and omits polarisation.</p>
         <a href={lab.source} target="_blank" rel="noreferrer">NCERT Physics Part I · Chapter 1, section 1.5 ↗</a>
       </section>}
-      {section === 'Visualize' && <CoulombVisual />}
+      {section === 'Visualize' && <CoulombMotion />}
       {section === 'Experiment' && <CoulombExperiment setup={setup} setSetup={setSetup} readings={readings} setReadings={setReadings} />}
-      {section === 'Practice' && <PracticePlaceholder />}
+      {section === 'Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -2268,65 +2055,7 @@ function CoulombLab({ lab }) {
 
 const GAUSS_LAB = 'class-12-leph1-electric-field-and-gauss-s-law';
 const GAUSS_CAMERA = { yaw: -.32, pitch: .42 };
-const GAUSS_EPSILON = 8.8541878128e-12;
 const GAUSS_START = { radius: 1, first: 1, firstX: 0, second: 0, secondX: 1.8, angle: 45 };
-
-function gaussCharges({ first, firstX, second, secondX }) {
-  return [[first, firstX], [second, secondX]].filter(([value]) => value !== 0);
-}
-
-function gaussFlux(setup) {
-  const { radius } = setup;
-  const charges = gaussCharges(setup);
-  if (charges.some(([, x]) => Math.abs(Math.abs(x) - radius) < 1e-8)) return null;
-  const enclosed = charges.reduce((total, [value, x]) => total + (Math.abs(x) < radius ? value : 0), 0);
-  return { enclosed, net: enclosed * 1e-9 / GAUSS_EPSILON };
-}
-
-function gaussNormalField(normal, setup) {
-  const [nx, ny, nz] = normal;
-  let total = 0;
-  for (const [value, position] of gaussCharges(setup)) {
-    const x = nx * setup.radius - position;
-    const y = ny * setup.radius;
-    const z = nz * setup.radius;
-    const distance = Math.hypot(x, y, z);
-    if (distance < 1e-8) return null;
-    total += value * 1e-9 * (x * nx + y * ny + z * nz) / (4 * Math.PI * GAUSS_EPSILON * distance ** 3);
-  }
-  return total;
-}
-
-function GaussVisual() {
-  const [outside, setOutside] = useState(false);
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>A closed surface counts charge inside it</h2>
-      <p>Follow the field as a positive charge moves from inside a sphere to outside it.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Charge location">
-        <button type="button" aria-pressed={!outside} onClick={() => setOutside(false)}>Charge inside</button>
-        <button type="button" aria-pressed={outside} onClick={() => setOutside(true)}>Charge outside</button>
-      </div>
-      <div className="hydrogen-visual-grid">
-        <figure className="gauss-example" data-outside={outside}>
-          <div className="gauss-disc" aria-hidden="true">
-            <span className="gauss-demo-charge coulomb-positive">+</span>
-            <i className="gauss-demo-arrow gauss-demo-left">←</i>
-            <i className="gauss-demo-arrow gauss-demo-right">{outside ? '←' : '→'}</i>
-            {!outside && <><i className="gauss-demo-arrow gauss-demo-top">↑</i><i className="gauss-demo-arrow gauss-demo-bottom">↓</i></>}
-          </div>
-          <figcaption>Cross-section of a closed spherical surface</figcaption>
-        </figure>
-        <div className="interference-explanation" role="status">
-          <strong>{outside ? 'Net flux is zero' : 'Net flux is outward'}</strong>
-          <p>{outside
-            ? 'The field still crosses the sphere. It enters on the side near the charge and leaves elsewhere. Inward and outward flux balance.'
-            : 'The field points outward across the whole sphere. The net flux is positive because the enclosed charge is positive.'}</p>
-        </div>
-      </div>
-    </section>
-  );
-}
 
 const gaussProbe = angle => [Math.cos(angle * Math.PI / 180), Math.sin(angle * Math.PI / 180), 0];
 
@@ -2410,7 +2139,7 @@ function drawGaussSphere(context, width, height, view, setup) {
   context.fillText('Probe', marker.x, marker.y - 9);
 }
 
-function GaussExperiment({ setup, setSetup }) {
+function GaussExperiment({ setup, setSetup, reference, setReference }) {
   const flux = gaussFlux(setup);
   const normalField = gaussNormalField(gaussProbe(setup.angle), setup);
   const settings = [
@@ -2425,7 +2154,7 @@ function GaussExperiment({ setup, setSetup }) {
   return (
     <section className="lens-workspace" aria-label="Experiment">
       <div className="lens-inquiry"><h2>Change what the surface encloses</h2>
-        <p>Move charge 1 away from the centre but keep it inside. Compare the probe field with net flux. Then move the charge outside and check the readings again.</p>
+        <p>Move charge 1 away from the centre but keep it inside. Compare the probe field with net flux. Save the centre reading, then move the charge towards the edge and across the surface.</p>
       </div>
       <div className="lens-grid">
         <div>
@@ -2438,14 +2167,39 @@ function GaussExperiment({ setup, setSetup }) {
             <div><dt>Net electric flux</dt><dd>{flux ? `${flux.net.toFixed(1)} N·m²/C` : 'Undefined'}</dd></div>
             <div><dt>Probe normal field</dt><dd>{normalField === null ? 'Undefined' : `${normalField.toFixed(1)} N/C`}</dd></div>
           </dl>
+          {reference && (
+            <div className="photo-table">
+              <table>
+                <caption>Compare the live and saved readings</caption>
+                <thead><tr><th scope="col">Reading</th><th scope="col">Net flux (N·m²/C)</th><th scope="col">Probe (N/C)</th></tr></thead>
+                <tbody>
+                  <tr><th scope="row">Reference</th><td>{reference.flux.toFixed(1)}</td><td>{reference.field.toFixed(1)}</td></tr>
+                  <tr><th scope="row">Current</th><td>{flux ? flux.net.toFixed(1) : 'Undefined'}</td>
+                    <td>{normalField === null ? 'Undefined' : normalField.toFixed(1)}</td></tr>
+                </tbody>
+              </table>
+            </div>
+          )}
           {!flux && <p className="gauss-warning" role="status">A point charge lies on the surface. Move it slightly inside or outside to calculate net flux.</p>}
         </div>
         <aside className="lens-controls" aria-label="Gaussian sphere controls">
-          <div className="lens-controls-header"><h2>Sphere controls</h2><button type="button" onClick={() => setSetup(GAUSS_START)}>Reset</button></div>
+          <div className="lens-controls-header"><h2>Sphere controls</h2>
+            <button type="button" onClick={() => { setSetup(GAUSS_START); setReference(null); }}>Reset</button>
+          </div>
+          <div className="gauss-experiment-presets" role="group" aria-label="Charge position presets">
+            {[[0, 'Centre'], [.6, 'Near edge'], [1.6, 'Outside']].map(([firstX, label]) => (
+              <button type="button" key={label} onClick={() => setSetup({ ...GAUSS_START, firstX })}>{label}</button>
+            ))}
+          </div>
           {settings.map(([label, key, min, max, step, unit]) => (
             <LensSlider key={key} label={label} min={min} max={max} step={step} unit={unit}
               value={setup[key]} onChange={value => setSetup(previous => ({ ...previous, [key]: value }))} />
           ))}
+          <div className="gauss-experiment-presets">
+            <button type="button" disabled={!flux || normalField === null}
+              onClick={() => setReference({ flux: flux.net, field: normalField })}>Save reference</button>
+            {reference && <button type="button" onClick={() => setReference(null)}>Clear reference</button>}
+          </div>
         </aside>
       </div>
     </section>
@@ -2455,6 +2209,7 @@ function GaussExperiment({ setup, setSetup }) {
 function GaussLab({ lab }) {
   const [section, setSection] = useState('Visualize');
   const [setup, setSetup] = useState(GAUSS_START);
+  const [reference, setReference] = useState(null);
   return (
     <article className="lens-lab">
       <header className="lab-heading"><div>
@@ -2475,9 +2230,9 @@ function GaussLab({ lab }) {
         </ul>
         <a href={lab.source} target="_blank" rel="noreferrer">NCERT Physics Part I · Chapter 1, sections 1.9 and 1.13 ↗</a>
       </section>}
-      {section === 'Visualize' && <GaussVisual />}
-      {section === 'Experiment' && <GaussExperiment setup={setup} setSetup={setSetup} />}
-      {section === 'Practice' && <PracticePlaceholder />}
+      {section === 'Visualize' && <GaussMotion />}
+      {section === 'Experiment' && <GaussExperiment setup={setup} setSetup={setSetup} reference={reference} setReference={setReference} />}
+      {section === 'Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -2493,45 +2248,6 @@ function capacitorValues(setup) {
   const charge = setup.fixedCharge ?? capacitance * setup.battery;
   const voltage = charge / capacitance;
   return { capacitance, charge, voltage, nanojoules: charge * voltage / 2000 };
-}
-
-function CapacitorVisual() {
-  const [connected, setConnected] = useState(true);
-  const [inserted, setInserted] = useState(false);
-  const factor = inserted ? 2 : 1;
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>What stays fixed when a dielectric is inserted?</h2>
-      <p>Start with the same charged capacitor. Choose whether the battery stays connected, then slide a dielectric into the gap.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Battery connection">
-        <button type="button" aria-pressed={connected} onClick={() => setConnected(true)}>Battery connected</button>
-        <button type="button" aria-pressed={!connected} onClick={() => setConnected(false)}>Battery disconnected</button>
-        <button type="button" aria-pressed={inserted} onClick={() => setInserted(value => !value)}>
-          {inserted ? 'Remove dielectric' : 'Insert dielectric (K = 2)'}
-        </button>
-      </div>
-      <div className="hydrogen-visual-grid">
-        <figure className="capacitor-illustration">
-          <div className="capacitor-plates" data-inserted={inserted} aria-hidden="true">
-            <i className="capacitor-slab" />
-            <div className="capacitor-plate-positive">+ {connected && inserted ? '+ +' : '+'}</div>
-            <div className="capacitor-plate-negative">− {connected && inserted ? '− −' : '−'}</div>
-          </div>
-          <figcaption>{inserted ? 'Dielectric fills the gap' : 'Empty plate gap'}</figcaption>
-        </figure>
-        <div className="interference-explanation">
-          <dl>
-            <div><dt>Capacitance</dt><dd>{factor === 2 ? '2C₀' : 'C₀'}</dd></div>
-            <div><dt>Charge magnitude</dt><dd>{connected && inserted ? '2Q₀' : 'Q₀'}</dd></div>
-            <div><dt>Plate voltage</dt><dd>{!connected && inserted ? '½V₀' : 'V₀'}</dd></div>
-          </dl>
-          <p role="status">{!inserted ? 'Both setups begin with the same charge and voltage.'
-            : connected ? 'The battery holds voltage steady. Extra charge flows onto the plates.'
-              : 'The isolated plates keep their charge. Doubling capacitance halves their voltage.'}</p>
-        </div>
-      </div>
-    </section>
-  );
 }
 
 function drawCapacitor(context, width, height, view, setup, values) {
@@ -2675,18 +2391,17 @@ function CapacitorLab({ lab }) {
         </ul>
         <a href={lab.source} target="_blank" rel="noreferrer">NCERT Physics Part I · Chapter 2, sections 2.12–2.15 ↗</a>
       </section>}
-      {section === 'Visualize' && <CapacitorVisual />}
+      {section === 'Visualize' && <CapacitorMotion calculate={capacitorValues} />}
       {section === 'Experiment' && <CapacitorExperiment setup={setup} update={update} baseline={baseline} setBaseline={setBaseline} />}
-      {section === 'Practice' && <PracticePlaceholder />}
+      {section === 'Practice' && <AiPracticePanel />}
     </article>
   );
 }
 
 
+const CIRCUIT_TOP = { yaw: 0, pitch: Math.PI / 2 };
 const CURRENT_LAB = 'class-12-leph1-resistance-and-current';
 const CIRCUIT_START = { voltage: 6, first: 2, second: 4, parallel: false, closed: true };
-const CIRCUIT_CAMERA = { yaw: -.27, pitch: .56 };
-const CIRCUIT_TOP = { yaw: 0, pitch: Math.PI / 2 };
 
 function circuitValues({ voltage, first, second, parallel, closed }) {
   const resistance = parallel ? first * second / (first + second) : first + second;
@@ -2694,123 +2409,6 @@ function circuitValues({ voltage, first, second, parallel, closed }) {
   const i1 = parallel && closed ? voltage / first : total;
   const i2 = parallel && closed ? voltage / second : total;
   return { resistance, total, i1, i2, v1: i1 * first, v2: i2 * second };
-}
-
-function CircuitVisual() {
-  const [parallel, setParallel] = useState(false);
-  const values = circuitValues({ ...CIRCUIT_START, parallel });
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Current follows the available paths</h2>
-      <p>Keep the 6 V source and both resistors fixed. Change only how the resistors are wired.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Circuit arrangement">
-        <button type="button" aria-pressed={!parallel} onClick={() => setParallel(false)}>One path · series</button>
-        <button type="button" aria-pressed={parallel} onClick={() => setParallel(true)}>Two paths · parallel</button>
-      </div>
-      <div className="hydrogen-visual-grid">
-        <div className="circuit-schematic" data-parallel={parallel}
-          role="img" aria-label={parallel ? 'Two resistor branches connected between the same terminals' : 'Two resistors connected along a single path'}>
-          <div className="circuit-simple-wire">
-            <span>R₁ · 2 Ω</span><strong>{values.i1.toFixed(1)} A →</strong>
-          </div>
-          <div className="circuit-simple-wire">
-            <span>R₂ · 4 Ω</span><strong>{values.i2.toFixed(1)} A →</strong>
-          </div>
-        </div>
-        <div className="interference-explanation">
-          <dl><div><dt>Current from battery</dt><dd>{values.total.toFixed(1)} A</dd></div>
-            <div><dt>Equivalent resistance</dt><dd>{values.resistance.toFixed(2)} Ω</dd></div></dl>
-          <p role="status">{parallel ? 'Both branches have 6 V across them. The path with the smaller resistance carries more current. The branch currents add.'
-            : 'There is only one path. The same current flows through both resistors. The voltage drops add to 6 V.'}</p>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function circuitPoint(path, progress) {
-  const lengths = path.slice(1).map(([x, z], index) => Math.hypot(x - path[index][0], z - path[index][1]));
-  let remaining = progress * lengths.reduce((sum, value) => sum + value, 0);
-  for (let index = 0; index < lengths.length; index++) {
-    if (remaining <= lengths[index]) {
-      const fraction = remaining / lengths[index];
-      return path[index].map((start, axis) => start + (path[index + 1][axis] - start) * fraction);
-    }
-    remaining -= lengths[index];
-  }
-  return path.at(-1);
-}
-
-function drawCircuit(context, width, height, view, setup, values, tick) {
-  context.clearRect(0, 0, width, height);
-  const scale = Math.min(width / 175, height / 98);
-  const cos = Math.cos(view.yaw);
-  const sin = Math.sin(view.yaw);
-  const project = ([x, z, y = 0]) => {
-    const depth = z * cos - x * sin;
-    return [width / 2 + scale * (x * cos + z * sin),
-      height * .5 + scale * (depth * Math.sin(view.pitch) - y * Math.cos(view.pitch))];
-  };
-  function trace(points, color, weight = 1) {
-    context.beginPath();
-    points.forEach((point, index) => {
-      const [x, y] = project(point);
-      if (index === 0) context.moveTo(x, y);
-      else context.lineTo(x, y);
-    });
-    context.strokeStyle = color;
-    context.lineWidth = weight;
-    context.stroke();
-  }
-  function label(text, point) {
-    context.fillStyle = '#e1efff';
-    context.font = '600 12px system-ui';
-    context.textAlign = 'center';
-    context.fillText(text, ...project(point));
-  }
-  function dot(point, size, color) {
-    context.beginPath();
-    context.arc(...project(point), size, 0, 2 * Math.PI);
-    context.fillStyle = color;
-    context.fill();
-  }
-
-  const rail = [[48,0],[48,32],[15,32]];
-  const sourceRail = [[-15,32],[-48,32],[-48,0]];
-  const series = [[-48,0],[-48,-23],[48,-23],[48,0]];
-  const parallelPaths = [-29, 5].map(z => [[-48,0],[-40,0],[-40,z],[40,z],[40,0],[48,0]]);
-  for (const z of [-36, -24, -12, 0, 12, 24, 36]) trace([[-65,z,-5],[65,z,-5]], '#243851');
-  for (let x = -60; x <= 60; x += 12) trace([[x,-39,-5],[x,39,-5]], '#243851');
-  const wire = '#81a0ba';
-  [rail, sourceRail, ...(setup.parallel ? parallelPaths : [series])].forEach(path => trace(path, wire, 2));
-  trace([[15,32],[7,32]], wire, 2);
-  trace([[-15,32],[-7,32]], wire, 2);
-  trace([[-7,32],setup.closed ? [7,32] : [3,22]], '#efb990', 2.5);
-  dot([-7,32],2.7,'#ffdbaf');
-  dot([7,32],2.7,'#ffdbaf');
-  label(setup.closed ? 'Closed switch' : 'Open switch', [0,40,-4]);
-  label(`Source ${setup.voltage} V`, [-38,31,10]);
-
-  const resistors = setup.parallel ? [[0,-29,setup.first],[0,5,setup.second]]
-    : [[-21,-23,setup.first],[21,-23,setup.second]];
-  for (const [index,[x,z,resistance]] of resistors.entries()) {
-    trace([[x-12,z],[x+12,z]], '#c4966b', 11);
-    for(const offset of [-6,0,6]) trace([[x+offset,z-2.5],[x+offset,z+2.5]], '#594133', 2);
-    label(`R${index+1} · ${resistance} Ω`, [x,z,8]);
-  }
-
-  function flow(path,current) {
-    if (current <= 0) return;
-    for (let index=0; index<Math.min(8, Math.ceil(2+current)); index++) {
-      const position = (tick * (.15 + Math.min(8,current)*.028) + index/8) % 1;
-      dot(circuitPoint(path,position),2.6,'#9ef6b5');
-    }
-  }
-  if (setup.parallel) {
-    flow(parallelPaths[0],values.i1);
-    flow(parallelPaths[1],values.i2);
-  } else flow(series,values.total);
-  flow([...rail,[7,32],[-7,32],...sourceRail],values.total);
 }
 
 function CircuitScene({ setup, values }) {
@@ -2822,12 +2420,10 @@ function CircuitScene({ setup, values }) {
     return () => window.clearInterval(timer);
   }, [moving, values.total]);
   return <>
-    <OpticalScene initialView={CIRCUIT_CAMERA} alternateView={CIRCUIT_TOP} alternateLabel="Top view"
-      label={`Rotatable ${setup.parallel ? 'parallel' : 'series'} circuit. Switch ${setup.closed ? 'closed' : 'open'}.`}
-      draw={(context,width,height,view) => drawCircuit(context,width,height,view,setup,values,tick)} />
+    <CircuitDiagram setup={setup} values={values} time={tick} />
     <div className="lens-actions photo-motion">
       <button type="button" onClick={() => setMoving(value => !value)}>{moving ? 'Pause flow markers' : 'Animate flow markers'}</button>
-      <span>Green dots show conventional current direction. Their speed is schematic.</span>
+      <span>The markers show conventional current direction and relative current in each wire.</span>
     </div>
   </>;
 }
@@ -2895,9 +2491,9 @@ function CurrentLab({ lab }) {
         <p>The model uses an ideal source, negligible wire resistance and resistors held at constant temperature.</p>
         <a href={lab.source} target="_blank" rel="noreferrer">NCERT Physics Part I · Chapter 3 ↗</a>
       </section>}
-      {section === 'Visualize' && <CircuitVisual />}
+      {section === 'Visualize' && <CircuitMotion calculate={circuitValues} initial={CIRCUIT_START} />}
       {section === 'Experiment' && <CircuitExperiment setup={setup} update={update} />}
-      {section === 'Practice' && <PracticePlaceholder />}
+      {section === 'Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -2928,37 +2524,28 @@ function magneticPoint(motion, sign, progress) {
     sign * motion.radius * Math.cos(angle)];
 }
 
+const MAGNETIC_STEPS = [
+  ['Launch along the field', 'Straight path', 'Velocity points along the field. There is no sideways component and no magnetic force.', 0, -1],
+  ['Launch at an angle', 'Helix', 'Sideways velocity bends the path while the parallel component keeps the charge moving along the field.', 45, -1],
+  ['Launch across the field', 'Circular path', 'With no motion along the field, the particle goes around a circle. The magnetic force stays perpendicular to its velocity.', 90, -1],
+  ['Reverse the charge', 'Opposite sign', 'For the same starting velocity the bending reverses. The force magnitude and the radius stay the same.', 90, 1],
+];
+
 function MagneticVisual() {
-  const [angle, setAngle] = useState(45);
-  const motion = magneticMotion({ ...MAGNETIC_START, angle });
-  const radians = angle * Math.PI / 180;
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Only sideways velocity bends the path</h2>
-      <p>Split the velocity into a component along B and a component across it.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Velocity angle examples">
-        {[[0,'Along the field'],[45,'At an angle'],[90,'Across the field']].map(([value,label]) => (
-          <button type="button" key={value} aria-pressed={angle === value} onClick={() => setAngle(value)}>{label}</button>
-        ))}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <figure className="magnetic-vector" aria-label={`Velocity at ${angle} degrees to the magnetic field`}>
-          <div className="magnetic-vectors" aria-hidden="true">
-            <i className="magnetic-field-arrow"><span>B</span></i>
-            <i className="magnetic-velocity-arrow" style={{ '--angle': `${-angle}deg` }}><span>v</span></i>
-          </div>
-          <figcaption>Blue = magnetic field. Gold = velocity. When the arrows point the same way they overlap.</figcaption>
-        </figure>
-        <div className="interference-explanation">
-          <dl>
-            <div><dt>Velocity along B</dt><dd>{Math.round(100 * Math.cos(radians))}%</dd></div>
-            <div><dt>Velocity across B</dt><dd>{Math.round(100 * Math.sin(radians))}%</dd></div>
-            <div><dt>Path</dt><dd>{motion.kind}</dd></div>
-          </dl>
-        </div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={MAGNETIC_STEPS} renderFrame={({ index, localTime }) => {
+    const [, , , angle, sign] = MAGNETIC_STEPS[index];
+    const setup = { ...MAGNETIC_START, angle, sign };
+    const motion = magneticMotion(setup);
+    const radians = angle * Math.PI / 180;
+    const progress = Math.min(1, localTime / 4.8);
+    return <GuidedScene label={motion.kind + ' with field, velocity, and force vectors'}
+      draw={(context, width, height) => drawMagneticPath(context, width, height, MAGNETIC_CAMERA, setup, motion, progress)}
+      readings={[
+        ['Along the field', Math.round(100 * Math.cos(radians)) + '% of speed'],
+        ['Across the field', Math.round(100 * Math.sin(radians)) + '% of speed'],
+        ['Magnetic force', (motion.force * 1e15).toFixed(3) + ' fN'],
+      ]} />;
+  }} note="Blue arrow: magnetic field. Gold arrow: velocity. Green arrow: magnetic force. Each path is fitted to the display." />;
 }
 
 function drawMagneticPath(context, width, height, view, setup, motion, progress) {
@@ -3091,7 +2678,7 @@ function MagneticLab({ lab }) {
       </section>}
       {section === 'Visualize' && <MagneticVisual />}
       {section === 'Experiment' && <MagneticExperiment setup={setup} update={update} />}
-      {section === 'Practice' && <PracticePlaceholder />}
+      {section === 'Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -3108,32 +2695,27 @@ function magnetisation(material, field) {
   return material.chi * field * 1000;
 }
 
+const MATERIAL_STEPS = [
+  ['Switch on the field', 'Bismuth', 'Bismuth develops a weak magnetisation opposite to the applied field.', 0, 0, 5],
+  ['Compare aluminium', 'Aluminium', 'Under the same field, aluminium develops a weak magnetisation in the same direction.', 1, 0, 5],
+  ['Reverse the field', 'Reverse H', 'The field passes through zero and reverses. Aluminium’s magnetisation follows it through zero and reverses too.', 1, 5, -5],
+];
+
 function MaterialVisual() {
-  const [active, setActive] = useState(0);
-  const material = MATERIALS[active];
-  const opposite = material.chi < 0;
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Compare the direction of magnetisation</h2>
-      <p>Keep the applied field fixed. Switch materials and compare the direction of their induced magnetic response.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Material examples">
-        {MATERIALS.map(({name}, index) => <button type="button" key={name} aria-pressed={active === index}
-          onClick={() => setActive(index)}>{name}</button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <figure className="material-direction" aria-label={`${material.name} magnetisation ${opposite ? 'opposes' : 'aligns with'} the applied field`}>
-          <div><span>Applied field H</span><strong aria-hidden="true">→</strong></div>
-          <div><span>Magnetisation M</span><strong aria-hidden="true">{opposite ? '←' : '→'}</strong></div>
-          <figcaption>Arrows compare directions. They use separate scales.</figcaption>
-        </figure>
-        <div className="interference-explanation" role="status">
-          <strong>{material.type}</strong>
-          <p>{opposite ? 'The material develops an opposing magnetisation. Its susceptibility χ is negative.'
-            : 'The material develops a magnetisation along the applied field. Its susceptibility χ is positive and small.'}</p>
-        </div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={MATERIAL_STEPS} renderFrame={({ index, progress, localTime }) => {
+    const [, , , sample, start, finish] = MATERIAL_STEPS[index];
+    const field = start + (finish - start) * progress;
+    const material = MATERIALS[sample];
+    const response = magnetisation(material, field);
+    const camera = { ...MATERIAL_CAMERA, yaw: MATERIAL_CAMERA.yaw + Math.sin(localTime * .75) * .09 };
+    return <GuidedScene label={material.name + ' in a magnetic field with magnetisation arrows'}
+      draw={(context, width, height) => drawMaterialSample(context, width, height, camera, field, material)}
+      readings={[
+        ['Applied H', field.toFixed(1) + ' kA/m'],
+        ['Magnetisation M', response.toFixed(3) + ' A/m'],
+        ['Response', response === 0 ? 'None' : material.chi < 0 ? 'Opposite to H' : 'Aligned with H'],
+      ]} />;
+  }} note="Blue arrows show the applied field H. Amber arrows show the induced magnetisation M on a separate scale." />;
 }
 
 function drawMaterialSample(context,width,height,view,field,material) {
@@ -3168,7 +2750,8 @@ function drawMaterialSample(context,width,height,view,field,material) {
   }
 
   if(field!==0) {
-    for(const y of [-24,0,24]) for(const z of [-25,25]) arrow(-60*Math.sign(field),y,z,120*Math.sign(field),'#76bfff90');
+    const reach = Math.min(60, Math.abs(field) * 10) * Math.sign(field);
+    for(const y of [-24,0,24]) for(const z of [-25,25]) arrow(-reach,y,z,2*reach,'#93d5ffb3');
   }
   shape([[-31,-13,13],[-31,13,13],[31,13,13],[31,-13,13]],material.color,'#41516f');
   shape([[-31,13,-13],[-31,13,13],[31,13,13],[31,13,-13]],material.color,'#596985');
@@ -3252,7 +2835,7 @@ function MaterialLab({ lab }) {
       </section>}
       {section === 'Visualize' && <MaterialVisual />}
       {section === 'Experiment' && <MaterialExperiment setup={setup} update={update} />}
-      {section === 'Practice' && <PracticePlaceholder />}
+      {section === 'Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -3269,38 +2852,27 @@ function inductionValues({ turns, field, area, frequency }, angle) {
   return { flux: fluxPeak * Math.cos(phase), emf: emfPeak * Math.sin(phase), fluxPeak, emfPeak };
 }
 
+const INDUCTION_STEPS = [
+  ['Start with maximum flux', '0°', 'The area vector points along the field. Flux is maximum, and its instantaneous rate of change is zero.'],
+  ['Rotate through zero flux', '90°', 'The area vector turns across the field. Flux falls through zero and the induced emf reaches its positive peak.'],
+  ['Reach the negative flux peak', '180°', 'The area vector points against the field. Flux is most negative and the induced emf momentarily returns to zero.'],
+  ['Reverse the emf', '270°', 'Flux rises through zero. Its rate of change has reversed, so the induced emf reaches a negative peak.'],
+];
+
 function InductionVisual() {
-  const [phase,setPhase] = useState(0);
-  const descriptions = [
-    'The coil’s area vector points along the field. Flux is largest, and its instantaneous rate of change is zero.',
-    'The area vector is perpendicular to the field. Flux passes through zero as it decreases most rapidly, giving a positive peak emf.',
-    'The area vector points against the field. Flux is most negative, and the induced emf is zero at this instant.',
-    'Flux passes through zero as it increases most rapidly. The emf reaches its negative peak.',
-  ];
-  const angles = [0,90,180,270];
-  const value = inductionValues(INDUCTION_START,angles[phase]);
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Maximum flux and maximum emf happen at different times</h2>
-      <p>Step through the four quarter-turns at a constant rotation speed.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Quarter-turn examples">
-        {angles.map((angle,index) => <button key={angle} type="button" aria-pressed={phase===index}
-          onClick={() => setPhase(index)}>{angle}°</button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <figure className="material-direction induction-direction">
-          <div><span>Magnetic flux</span><strong>{['+ maximum','Zero','− maximum','Zero'][phase]}</strong></div>
-          <div><span>Induced emf</span><strong>{['Zero','+ peak','Zero','− peak'][phase]}</strong></div>
-          <div className="induction-dial" aria-hidden="true"><i style={{ rotate: `${angles[phase]}deg` }} /></div>
-          <figcaption>Angle is measured from the magnetic field to the coil’s area vector.</figcaption>
-        </figure>
-        <div className="interference-explanation" role="status">
-          <strong>{value.emfPeak.toFixed(2)} V peak for this coil</strong>
-          <p>{descriptions[phase]}</p>
-        </div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={INDUCTION_STEPS} renderFrame={({ index, progress }) => {
+    const angle = index === 0 ? 0 : (index - 1 + progress) * 90;
+    const { flux, emf } = inductionValues(INDUCTION_START, angle);
+    return <GuidedScene label={'Generator coil at ' + angle.toFixed(0) + ' degrees to the magnetic field'}
+      draw={(context, width, height) => drawInductionCoil(context, width, height, COIL_CAMERA, INDUCTION_START, angle)}
+      readings={[
+        ['Coil angle', angle.toFixed(0) + '°'],
+        ['Flux per turn', (Math.abs(flux) < .000005 ? 0 : flux * 1000).toFixed(2) + ' mWb'],
+        ['Induced emf', emf.toFixed(2) + ' V'],
+      ]}>
+      <InductionTraces setup={INDUCTION_START} angle={angle} />
+    </GuidedScene>;
+  }} note="The lesson pauses at each quarter-turn. The readings assume a constant rotation rate as the coil passes through each angle." />;
 }
 
 function drawInductionCoil(context,width,height,view,setup,angle) {
@@ -3441,7 +3013,7 @@ function InductionLab({lab}) {
       </section>}
       {section==='Visualize' && <InductionVisual />}
       {section==='Experiment' && <InductionExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -3449,7 +3021,6 @@ function InductionLab({lab}) {
 
 const RESONANCE_LAB = 'class-12-leph1-ac-resonance';
 const RESONANCE_START = { frequency: 50, inductance: 100, capacitance: 40, resistance: 20 };
-const RESONANCE_CAMERA = { yaw: -.38, pitch: .44 };
 const RLC_VOLTAGE = 6;
 
 function resonanceValues({frequency, inductance, capacitance, resistance}) {
@@ -3459,82 +3030,44 @@ function resonanceValues({frequency, inductance, capacitance, resistance}) {
   const natural = 1 / (2 * Math.PI * Math.sqrt(l*c));
   const xl = omega*l;
   const xc = 1/(omega*c);
-  const reactance = xl-xc;
+  const difference = xl - xc;
+  const reactance = Math.abs(difference) < 1e-10 ? 0 : difference;
   const impedance = Math.hypot(resistance,reactance);
   return { natural,xl,xc,impedance,current:RLC_VOLTAGE/impedance,phase:Math.atan2(reactance,resistance)*180/Math.PI };
 }
 
-function ResonanceVisual() {
-  const [active,setActive]=useState(1);
-  const natural=resonanceValues(RESONANCE_START).natural;
-  const {xl,xc,phase}=resonanceValues({...RESONANCE_START,frequency:natural*[.63,1,1.59][active]});
-  const largest=Math.max(xl,xc);
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Why the inductor and capacitor cancel at resonance</h2>
-      <p>Their voltage phasors point in opposite directions. Compare them as the source frequency moves through resonance.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Position relative to resonance">
-        {['Below resonance','At resonance','Above resonance'].map((label,index)=><button type="button" key={label}
-          aria-pressed={index===active} onClick={()=>setActive(index)}>{label}</button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <div className="resonance-phasors" role="img" aria-label={`Inductive reactance ${xl.toFixed(1)} ohms, capacitive reactance ${xc.toFixed(1)} ohms.`}>
-          <div><strong>X<sub>L</sub></strong><i style={{width:`${xl/largest*80}%`}}>→</i><span>{xl.toFixed(1)} Ω</span></div>
-          <div><strong>X<sub>C</sub></strong><i style={{width:`${xc/largest*80}%`}}>←</i><span>{xc.toFixed(1)} Ω</span></div>
-        </div>
-        <div className="interference-explanation" role="status">
-          <strong>{active===0?'Capacitive response':active===1?'Reactances cancel':'Inductive response'}</strong>
-          <p>{active===1?'Only resistance remains in the impedance, so current is largest. Current and source voltage are in phase.'
-            : `The reactances differ. The phase of source voltage relative to current is ${phase.toFixed(1)}°.`}</p>
-        </div>
-      </div>
-    </section>
-  );
+const RESONANCE_STEPS = [
+  ['Start below resonance', 'Below peak', 'Capacitive reactance is larger than inductive reactance. The source voltage lags the current.', .6],
+  ['Sweep to resonance', 'At the peak', 'As frequency rises, the inductive reactance grows and the capacitive reactance falls. Where they match, they cancel and current reaches its maximum.', 1],
+  ['Continue above resonance', 'Above peak', 'Inductive reactance is now larger. The source voltage leads the current, and current falls away from its peak.', 1.65],
+];
+
+function ReactanceArrows({ values }) {
+  const scale = Math.max(values.xl, values.xc);
+  return <div className="resonance-phasors" role="img"
+    aria-label={'Inductive reactance ' + values.xl.toFixed(1) + ' ohms and capacitive reactance ' + values.xc.toFixed(1) + ' ohms in opposite directions.'}>
+    <div><strong>X<sub>L</sub></strong><i style={{ width: values.xl / scale * 100 + '%' }}>→</i><span>{values.xl.toFixed(1)} Ω</span></div>
+    <div><strong>X<sub>C</sub></strong><i style={{ width: values.xc / scale * 100 + '%' }}>←</i><span>{values.xc.toFixed(1)} Ω</span></div>
+  </div>;
 }
 
-function drawResonanceBoard(context,width,height,view,setup,values) {
-  context.clearRect(0,0,width,height);
-  const scale=Math.min(width/190,height/100);
-  const cos=Math.cos(view.yaw),sin=Math.sin(view.yaw);
-  const project=([x,y,z])=>[width/2+scale*(x*cos+z*sin),
-    height*.51+scale*((z*cos-x*sin)*Math.sin(view.pitch)-y*Math.cos(view.pitch))];
-  function trace(points,color,weight=1,fill=null) {
-    context.beginPath();
-    points.forEach((point,index)=>{
-      const [x,y]=project(point);
-      if(index===0)context.moveTo(x,y);
-      else context.lineTo(x,y);
-    });
-    if(fill){context.closePath();context.fillStyle=fill;context.fill();}
-    context.strokeStyle=color;
-    context.lineWidth=weight;
-    context.stroke();
-  }
-  function label(value,point,color='#d8e9ff') {
-    context.fillStyle=color;
-    context.font='600 12px system-ui';
-    context.textAlign='center';
-    context.fillText(value,...project(point));
-  }
-  trace([[-72,-6,-32],[72,-6,-32],[72,-6,32],[-72,-6,32]],'#607c99',1.5,'#22374d');
-  const wire='#91bedc';
-  trace([[-58,0,20],[-58,0,-18],[-40,0,-18]],wire,2);
-  trace([[-25,0,-18],[-15,0,-18]],wire,2);
-  trace([[15,0,-18],[29,0,-18]],wire,2);
-  trace([[36,0,-18],[58,0,-18],[58,0,20],[12,0,20]],wire,2);
-  trace([[-12,0,20],[-58,0,20]],wire,2);
-  trace([[-40,0,-18],[-25,0,-18]],'#ffc491',8);
-  trace(Array.from({length:91},(_,index)=>{
-    const t=index/90;
-    return [-15+30*t,Math.sin(t*10*Math.PI)*4,-18+Math.cos(t*10*Math.PI)*3];
-  }),'#ffc491',2);
-  for(const x of [29,36])trace([[x,-3,-26],[x,8,-10]],'#bfeaff',3);
-  trace([[-12,0,20],[12,0,20]],'#abdebb',10);
-  label(`R · ${setup.resistance} Ω`,[-33,12,-18]);
-  label(`L · ${setup.inductance} mH`,[0,15,-18]);
-  label(`C · ${setup.capacitance} μF`,[37,12,-18]);
-  label(`AC source · ${setup.frequency.toFixed(1)} Hz`,[0,-19,20],'#c9ebd8');
-  label(`${(values.current*1000).toFixed(0)} mA RMS`,[0,29,5],'#a7f5c5');
+function ResonanceVisual() {
+  const natural = resonanceValues(RESONANCE_START).natural;
+  return <GuidedLesson steps={RESONANCE_STEPS} renderFrame={({ index, progress }) => {
+    const from = RESONANCE_STEPS[Math.max(0, index - 1)][3];
+    const to = RESONANCE_STEPS[index][3];
+    const setup = { ...RESONANCE_START, frequency: natural * (from + (to - from) * progress) };
+    const values = resonanceValues(setup);
+    return <>
+      <ReactanceArrows values={values} />
+      <dl className="gauss-guide-values">
+        <div><dt>Source frequency</dt><dd>{setup.frequency.toFixed(1)} Hz</dd></div>
+        <div><dt>Current RMS</dt><dd>{(values.current * 1000).toFixed(1)} mA</dd></div>
+        <div><dt>Voltage phase</dt><dd>{values.phase.toFixed(1)}°</dd></div>
+      </dl>
+      <ResonanceGraph setup={setup} values={values} />
+    </>;
+  }} note="The arrows compare opposing reactances on the same scale at each frequency. The graph follows source current as frequency changes." />;
 }
 
 function ResonanceGraph({setup,values}) {
@@ -3570,9 +3103,7 @@ function ResonanceExperiment({ setup, update }) {
         <p>Sweep the frequency to find the peak. Increase the capacitance and look for the new peak. Increase resistance and compare the height and width of the response.</p></div>
       <div className="lens-grid">
         <div>
-          <OpticalScene initialView={RESONANCE_CAMERA} alternateView={CIRCUIT_TOP} alternateLabel="Top view"
-            label="Rotatable series resistor, inductor and capacitor circuit"
-            draw={(context,width,height,view)=>drawResonanceBoard(context,width,height,view,setup,values)} />
+          <ReactanceArrows values={values} />
           <ResonanceGraph setup={setup} values={values} />
         </div>
         <aside className="lens-controls" aria-label="AC resonance controls">
@@ -3621,7 +3152,7 @@ function ResonanceLab({lab}) {
       </section>}
       {section==='Visualize' && <ResonanceVisual />}
       {section==='Experiment' && <ResonanceExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -3651,31 +3182,26 @@ function wavelengthText(metres) {
   return `${(metres*1e12).toFixed(3)} pm`;
 }
 
+const EM_STEPS = [
+  ['Follow the first wave', '100 MHz', 'The electric and magnetic fields oscillate at right angles to each other as they move together. At 100 MHz, the crests are about 3 m apart.', 1],
+  ['Double the frequency', '200 MHz', 'Twice as many crests fit across the same span. The wavelength falls to roughly 1.5 m and the wave speed stays the same.', 2],
+  ['Triple the frequency', '300 MHz', 'The crests are now about 1 m apart. Compare the shorter wavelength and the faster oscillation at a fixed point.', 3],
+];
+
 function EmWaveVisual() {
-  const [frequency,setFrequency]=useState(100);
-  const periodCount=frequency/50;
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Higher frequency packs more crests into the same space</h2>
-      <p>Compare two radio waves over the same {wavelengthText(wavelengthFor(50e6))} interval in vacuum.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Compare radio frequencies">
-        {[100,300].map(value=><button key={value} type="button" aria-pressed={value===frequency}
-          onClick={()=>setFrequency(value)}>{value} MHz</button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <figure className="interference-scope">
-          <WaveTrace label="Electric field along the interval" color="#8ee9fa" time={0} span={periodCount}
-            signal={phase=>Math.sin(2*Math.PI*phase)} />
-          <figcaption>{periodCount} wavelengths fit in this fixed interval.</figcaption>
-        </figure>
-        <div className="interference-explanation" role="status">
-          <dl><div><dt>Wavelength</dt><dd>{wavelengthText(wavelengthFor(frequency*1e6))}</dd></div>
-            <div><dt>Speed in vacuum</dt><dd>≈ 3 × 10⁸ m/s</dd></div></dl>
-          <p>Tripling the frequency divides the wavelength by three. The speed stays the same.</p>
-        </div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={EM_STEPS} renderFrame={({ index, localTime }) => {
+    const ratio = EM_STEPS[index][3];
+    const frequency = EM_SOURCES[0].frequency * ratio;
+    // The same distance passes per screen second at every frequency.
+    const phase = localTime * .55 * ratio;
+    return <GuidedScene label={'A ' + frequency / 1e6 + ' megahertz electromagnetic wave moving through the same span'}
+      draw={(context, width, height) => drawEmWave(context, width, height, EM_CAMERA, phase, ratio, 0)}
+      readings={[
+        ['Frequency', frequency / 1e6 + ' MHz'],
+        ['Wavelength', wavelengthText(wavelengthFor(frequency))],
+        ['Speed in vacuum', '≈ 3 × 10⁸ m/s'],
+      ]} />;
+  }} note="Both fields are drawn on their own scales. Play time is slowed so you can see the crests move." />;
 }
 
 function waveFields(x,phase,cycles,polarisation) {
@@ -3815,7 +3341,7 @@ function EmWaveLab({lab}) {
       </section>}
       {section==='Visualize' && <EmWaveVisual />}
       {section==='Experiment' && <EmWaveExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -3827,39 +3353,37 @@ const MOLARITY_CAMERA = { yaw: -.34, pitch: .37 };
 
 const molarity = ({solute,volume}) => solute/volume;
 
+const DILUTION_STEPS = [
+  ['Measure the starting solution', 'Start at 0.50 L', 'Six dots represent 0.50 mol of dissolved solute. In 0.50 L of solution, that gives a concentration of 1.00 mol/L.'],
+  ['Pour in water', 'Add solvent', 'Watch the solution level rise as the dots spread out. The water changes the volume without adding or removing dissolved solute.'],
+  ['Compare the final concentration', 'Read the result', 'The final volume is 1.00 L. The same amount of solute in twice the volume gives half the starting concentration.'],
+];
+
 function DilutionVisual() {
-  const [diluted,setDiluted]=useState(false);
-  const volume=diluted?1:.5;
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Same amount of solute, more solution</h2>
-      <p>Start with 0.50 mol dissolved in 0.50 L. Add water until the final solution volume is 1.00 L.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Dilution stages">
-        <button type="button" aria-pressed={!diluted} onClick={()=>setDiluted(false)}>Before adding water</button>
-        <button type="button" aria-pressed={diluted} onClick={()=>setDiluted(true)}>After adding water</button>
-      </div>
-      <div className="hydrogen-visual-grid">
-        <figure className="dilution-diagram" aria-label={`A ${volume.toFixed(2)} litre solution containing 0.50 mol solute`}>
-          <div className="dilution-cup" aria-hidden="true">
-            <div className="dilution-fill" data-diluted={diluted}>
-              {[[27,29],[73,28],[46,45],[25,71],[72,73],[51,86]].map(([x,y])=>
-                <i key={x} style={{left:`${x}%`,top:`${y}%`}} />)}
-            </div>
+  return <GuidedLesson steps={DILUTION_STEPS} renderFrame={({ index, progress, localTime }) => {
+    const amount = index === 1 ? progress : index === 2 ? 1 : 0;
+    const volume = .5 + amount * .5;
+    const solute = .5;
+    return <>
+      <figure className="dilution-diagram electric-stage dilution-motion"
+        aria-label={'A ' + volume.toFixed(2) + ' litre solution containing 0.50 mol solute'}>
+        <div className="electric-status" aria-hidden="true">Same amount of solute</div>
+        <div className="dilution-cup" aria-hidden="true">
+          {index === 1 && progress < 1 && <span className="dilution-stream" style={{ backgroundPositionY: localTime * 60 + 'px' }} />}
+          <div className="dilution-fill" style={{ height: volume * 88 + '%' }}>
+            {[[27, 29], [73, 28], [46, 45], [25, 71], [72, 73], [51, 86]].map(([x, y]) =>
+              <i key={x} style={{ left: x + '%', top: y + '%' }} />)}
           </div>
-          <figcaption>The six dots represent the same dissolved amount in both views.</figcaption>
-        </figure>
-        <div className="interference-explanation" role="status">
-          <dl>
-            <div><dt>Amount of solute</dt><dd>0.50 mol</dd></div>
-            <div><dt>Solution volume</dt><dd>{volume.toFixed(2)} L</dd></div>
-            <div><dt>Molarity</dt><dd>{molarity({solute:.5,volume}).toFixed(2)} mol/L</dd></div>
-          </dl>
-          <p>{diluted?'Twice the volume spreads the same amount of solute more thinly, so molarity halves.'
-            :'Molarity is the amount of solute divided by the final volume of the solution.'}</p>
         </div>
-      </div>
-    </section>
-  );
+        <figcaption className="electric-stage-caption" aria-hidden="true">Each dot represents an equal part of the solute</figcaption>
+      </figure>
+      <dl className="gauss-guide-values">
+        <div><dt>Amount of solute</dt><dd>0.50 mol</dd></div>
+        <div><dt>Solution volume</dt><dd>{volume.toFixed(2)} L</dd></div>
+        <div><dt>Molarity</dt><dd>{molarity({ solute, volume }).toFixed(2)} mol/L</dd></div>
+      </dl>
+    </>;
+  }} note="Molarity is moles of solute divided by litres of the final solution." />;
 }
 
 const fraction = value => value - Math.floor(value);
@@ -3999,7 +3523,7 @@ function MolarityLab({lab}) {
       </section>}
       {section==='Visualize' && <DilutionVisual />}
       {section==='Experiment' && <DilutionExperiment setup={setup} update={update} saved={saved} save={save} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -4019,31 +3543,30 @@ function freezingSample(molality,temperature) {
   return {onset,fractionFrozen,state:atOnset?'Freezing onset':fractionFrozen===1?'Ice':fractionFrozen>0?'Ice + solution':'Liquid'};
 }
 
+const FREEZING_STEPS = [
+  ['Start with a shared bath', 'Both liquid', 'Both samples start above 0 °C. The right sample contains 0.10 mol glucose per kilogram of water.', .08, .1],
+  ['Cool past zero', 'Water freezes', 'Pure water freezes first. At −0.10 °C the glucose solution is still above its freezing onset.', -.1, .1],
+  ['Cool past the solution’s onset', 'Solution starts freezing', 'At −0.186 °C, the dilute glucose solution starts forming ice. The ice that forms leaves more glucose in the remaining liquid.', -.26, .1],
+  ['Compare a stronger sample', 'Double molality', 'Keep the same bath temperature and compare a fresh sample with twice the glucose molality. Its onset is lower again, so this sample remains liquid.', -.26, .2],
+];
+
 function FreezingVisual() {
-  const [molality,setMolality]=useState(.2);
-  const {onset}=freezingSample(molality,0);
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Adding glucose moves freezing onset below 0 °C</h2>
-      <p>Compare two glucose amounts. Molality means moles of glucose per kilogram of water.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Glucose amounts">
-        {[.1,.2].map(value=><button key={value} type="button" aria-pressed={value===molality} onClick={()=>setMolality(value)}>
-          {value.toFixed(2)} mol/kg
-        </button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <figure className="freezing-scale" aria-label={`Pure water begins freezing at zero. Glucose solution begins freezing at ${onset.toFixed(3)} degrees Celsius.`}>
-          <div className="freezing-axis" aria-hidden="true"><i style={{left:`${(onset+ .5)/.7*100}%`}} /><i style={{left:`${.5/.7*100}%`}} /></div>
-          <div className="slit-ruler" aria-hidden="true"><span>−0.50 °C</span><span>+0.20 °C</span></div>
-          <figcaption>Gold marks the solution’s onset. Cyan marks pure water’s onset.</figcaption>
-        </figure>
-        <div className="interference-explanation" role="status">
-          <dl><div><dt>Pure water</dt><dd>0.000 °C</dd></div><div><dt>Glucose solution</dt><dd>{onset.toFixed(3)} °C</dd></div></dl>
-          <p>Doubling the initial molality doubles the depression for dilute glucose solutions.</p>
-        </div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={FREEZING_STEPS} renderFrame={({ index, progress }) => {
+    const start = FREEZING_STEPS[Math.max(0, index - 1)][3];
+    const [, , , target, molality] = FREEZING_STEPS[index];
+    const temperature = start + (target - start) * progress;
+    const pure = freezingSample(0, temperature);
+    const mixture = freezingSample(molality, temperature);
+    return <GuidedScene label={'Shared bath with pure water and a glucose solution of ' + molality.toFixed(2) + ' mol per kilogram'}
+      draw={(context, width, height) => drawFreezingBath(context, width, height, FREEZING_CAMERA, pure, mixture)}
+      readings={[
+        ['Bath temperature', temperature.toFixed(3) + ' °C'],
+        ['Pure water', pure.state],
+        ['Glucose solution', mixture.state],
+      ]}>
+      <p className="lens-optics-note gauss-guide-inline-note">Glucose solution freezes from {mixture.onset.toFixed(3)} °C · {molality.toFixed(2)} mol/kg</p>
+    </GuidedScene>;
+  }} note="The ice markers show the model’s equilibrium prediction. The lesson does not model supercooling or the time needed to freeze." />;
 }
 
 function drawFreezingBath(context,width,height,view,pure,mixture) {
@@ -4148,7 +3671,7 @@ function FreezingLab({lab}) {
       </section>}
       {section==='Visualize' && <FreezingVisual />}
       {section==='Experiment' && <FreezingExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -4179,30 +3702,23 @@ const GALVANIC_STEPS=[
   {label:'Salt bridge',heading:'Ions keep both solutions neutral',detail:'Anions move toward the anode compartment. Cations move toward the cathode compartment as copper ions leave solution.'},
 ];
 
+const GALVANIC_GUIDE = GALVANIC_STEPS.map(({ heading, label, detail }) => [heading, label, detail]);
+
 function GalvanicVisual() {
-  const [index,setIndex]=useState(0);
-  const active=GALVANIC_STEPS[index];
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Follow the electron and ion paths</h2>
-      <p>Step through the roles of the zinc electrode, copper electrode and salt bridge in a Daniell cell.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Daniell cell processes">
-        {GALVANIC_STEPS.map(({label},step)=><button type="button" key={label} aria-pressed={step===index}
-          onClick={()=>setIndex(step)}>{label}</button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <div className="galvanic-flow" aria-hidden="true">
-          <span data-active={index===0}>Zn → Zn²⁺ + 2e⁻</span>
-          <i data-active={index===2}>Anions ← salt bridge → cations</i>
-          <span data-active={index===1}>Cu²⁺ + 2e⁻ → Cu</span>
-        </div>
-        <div className="interference-explanation" role="status"><strong>{active.heading}</strong><p>{active.detail}</p></div>
-      </div>
-    </section>
-  );
+  const setup = { ...GALVANIC_START, flow: true };
+  const values = galvanicValues(setup);
+  return <GuidedLesson steps={GALVANIC_GUIDE} renderFrame={({ index, time }) => (
+    <GuidedScene label="Zinc–copper galvanic cell with moving electrons in the wire and ions in the bridge"
+      draw={(context, width, height) => drawGalvanicCell(context, width, height, GALVANIC_CAMERA, setup, values, time, index)}
+      readings={[
+        ['Zinc anode', 'Oxidation'],
+        ['Copper cathode', 'Reduction'],
+        ['Standard cell emf', values.standard.toFixed(2) + ' V'],
+      ]} />
+  )} note="The three processes take place together. The animation highlights one route at a time while both routes remain visible." />;
 }
 
-function drawGalvanicCell(context,width,height,view,setup,value,tick) {
+function drawGalvanicCell(context,width,height,view,setup,value,tick,focus) {
   context.clearRect(0,0,width,height);
   const scale=Math.min(width/177,height/114);
   const yaw=Math.cos(view.yaw),sin=Math.sin(view.yaw);
@@ -4247,11 +3763,13 @@ function drawGalvanicCell(context,width,height,view,setup,value,tick) {
   if(!setup.flow)return;
   for(let index=0;index<4;index++){
     const phase=(tick*.9+index*.25)%1;
-    label('e⁻',[-34+68*phase,38,0],'#afeeb9');
+    label('e⁻',[-34+68*phase,38,0],focus===2?'#80c7a290':'#bdffd5');
   }
   const phase=(tick*.7)%1;
-  label('−',[-25*phase,20,-10],'#ffd09a');
-  label('+',[25*phase,20,-10],'#afe2ff');
+  label('−',[-25*phase,20,-10],focus===2?'#ffddaa':'#d8b78cb3');
+  label('+',[25*phase,20,-10],focus===2?'#b3efff':'#9fd2e5b3');
+  if(focus===0) label('Zn²⁺',[-36-12*phase,-6-8*phase,14],'#ffd4a2');
+  if(focus===1) label('Cu²⁺',[36+12*(1-phase),-6-8*(1-phase),14],'#b2ebff');
 }
 
 function GalvanicScene({setup,value}) {
@@ -4340,7 +3858,7 @@ function GalvanicLab({lab}) {
       </section>}
       {section==='Visualize' && <GalvanicVisual />}
       {section==='Experiment' && <GalvanicExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -4355,31 +3873,32 @@ function kineticsValues({initial,halfLife,time}) {
   return {fraction,remaining:initial*fraction,product:initial*(1-fraction),rate:Math.LN2/halfLife};
 }
 
+const KINETICS_STEPS = [
+  ['Start with eight equal parts', 'Start', 'At time zero, all eight parts are reactant. The starting concentration in this example is 1.00 mol/L.'],
+  ['Wait one half-life', '8 seconds', 'Half the reactant has converted to product. Four of the original eight parts remain.'],
+  ['Wait another half-life', '16 seconds', 'The second interval converts half of the four remaining parts. Two parts are left.'],
+  ['Wait a third half-life', '24 seconds', 'This interval halves what remains once more. One eighth of the original reactant is still present.'],
+];
+
 function KineticsVisual() {
-  const [intervals,setIntervals]=useState(0);
-  const count=8/2**intervals;
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Each half-life halves what is left</h2>
-      <p>Advance by equal time intervals. Compare the number converted in each interval and the fraction remaining.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Elapsed half-lives">
-        {[0,1,2,3].map(value=><button key={value} type="button" aria-pressed={value===intervals} onClick={()=>setIntervals(value)}>
-          {value===0?'Start':`${value} half-${value===1?'life':'lives'}`}
-        </button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <figure className="kinetics-particles">
-          <div aria-hidden="true">{Array.from({length:8},(_,index)=><i key={index} data-reactant={index<count} />)}</div>
-          <figcaption>Gold = reactant. Blue = product. Each dot represents an equal amount.</figcaption>
-        </figure>
-        <div className="interference-explanation" role="status">
-          <dl><div><dt>Reactant remaining</dt><dd>{8/2**intervals} of 8 parts</dd></div>
-            <div><dt>Percentage remaining</dt><dd>{100/2**intervals}%</dd></div></dl>
-          <p>{intervals===0?'All eight parts are reactant at the start.':`The latest half-life converted half of the ${count*2} parts that were present at its start.`}</p>
-        </div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={KINETICS_STEPS} renderFrame={({ index, progress }) => {
+    const intervals = index === 0 ? 0 : index - 1 + progress;
+    const setup = { ...KINETICS_START, time: intervals * KINETICS_START.halfLife };
+    const values = kineticsValues(setup);
+    const reactantCount = Math.round(8 * values.fraction);
+    return <>
+      <figure className="kinetics-particles">
+        <div aria-hidden="true">{Array.from({ length: 8 }, (_, i) => <i key={i} data-reactant={i < reactantCount} />)}</div>
+        <figcaption>Gold = reactant. Blue = product. The dots round the continuous reading to eight equal parts.</figcaption>
+      </figure>
+      <dl className="gauss-guide-values">
+        <div><dt>Elapsed time</dt><dd>{setup.time.toFixed(1)} s</dd></div>
+        <div><dt>Reactant remaining</dt><dd>{(values.fraction * 100).toFixed(1)}%</dd></div>
+        <div><dt>Concentration</dt><dd>{values.remaining.toFixed(3)} mol/L</dd></div>
+      </dl>
+      <KineticsGraph setup={setup} values={values} readings={[]} />
+    </>;
+  }} note="Each equal time interval halves the amount that was present when that interval began." />;
 }
 
 function KineticsGraph({setup,values,readings}) {
@@ -4497,7 +4016,7 @@ function KineticsLab({lab}) {
       </section>}
       {section==='Visualize' && <KineticsVisual />}
       {section==='Experiment' && <KineticsExperiment setup={setup} update={update} readings={readings} setReadings={setReadings} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -4524,30 +4043,39 @@ function OrbitalBoxes({bars,active=null,onSelect}) {
   return <div className="d-orbital-boxes" role="group" aria-label="Five d orbital occupancies">{items}</div>;
 }
 
+const D_GUIDE = [
+  ['Fill four empty orbitals', 'Four electrons', 'Electrons enter empty orbitals with parallel spins. Four of the five equal-energy orbitals receive one electron.'],
+  ['Place the fifth electron', 'Five electrons', 'The fifth electron occupies the last empty orbital. All five are now unpaired.'],
+  ['Pair the sixth electron', 'Six electrons', 'All orbitals already have an electron. The sixth enters an occupied orbital with opposite spin, reducing the unpaired count to four.'],
+];
+
 function DVisual() {
-  const [electrons,setElectrons]=useState(4);
-  const state=dShell(electrons);
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Electrons occupy equal-energy orbitals singly before pairing</h2>
-      <p>Step from four to six d electrons. The fifth occupies the last empty orbital. The sixth pairs with one already there.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Example d electron counts">
-        {[4,5,6].map(value=><button type="button" key={value} aria-pressed={electrons===value}
-          onClick={()=>setElectrons(value)}>d<sup>{value}</sup></button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <figure className="interference-scope">
+  return <GuidedLesson steps={D_GUIDE} renderFrame={({ index, progress }) => {
+    const arrivals = index === 0 ? 4 * progress : 3 + index + progress;
+    const electronCount = Math.min(6, Math.floor(arrivals + 1e-8));
+    const next = Math.min(5, electronCount);
+    const moving = progress < 1;
+    const phase = arrivals - Math.floor(arrivals);
+    const state = dShell(electronCount);
+    return <>
+      <div className="electric-stage orbital-motion">
+        <div className="electric-status">Hund’s rule</div>
+        <div className="orbital-motion-track">
+          {moving && <i className="orbital-motion-electron" aria-hidden="true"
+            style={{ left: (10 + (next % 5) * 20) + '%', top: (-58 + phase * 52) + 'px' }}>
+            {next < 5 ? '↑' : '↓'}
+          </i>}
           <OrbitalBoxes bars={state.boxes} />
-          <figcaption>Each box is an orbital. Opposite arrows in the same box indicate paired spins. The order among the five boxes is a convention for this model.</figcaption>
-        </figure>
-        <div className="interference-explanation" role="status">
-          <dl><div><dt>Unpaired electrons</dt><dd>{state.unpaired}</dd></div>
-            <div><dt>Spin-only moment</dt><dd>{state.moment.toFixed(2)} μ<sub>B</sub></dd></div></dl>
-          <p>One added electron can reduce the number of unpaired electrons when pairing begins.</p>
         </div>
+        <p className="electric-stage-caption">Each box is one orbital. Arrows show spin.</p>
       </div>
-    </section>
-  );
+      <dl className="gauss-guide-values">
+        <div><dt>d electrons</dt><dd>{electronCount}</dd></div>
+        <div><dt>Unpaired electrons</dt><dd>{state.unpaired}</dd></div>
+        <div><dt>Spin-only moment</dt><dd>{state.moment.toFixed(2)} μ<sub>B</sub></dd></div>
+      </dl>
+    </>;
+  }} note="The five boxes are treated as equal in energy. The order among them is a convention for this model." />;
 }
 
 function dAngular([x,y,z],orbital) {
@@ -4659,7 +4187,7 @@ function DLab({lab}) {
       </section>}
       {section==='Visualize' && <DVisual />}
       {section==='Experiment' && <DExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -4679,31 +4207,25 @@ const COORD_COMPLEXES=[
 
 const coordinationNumber = complex => complex.groups.reduce((total,group)=>total+group.length,0);
 
+const COORD_GUIDE = [
+  ['Count ammonia donors one by one', 'One donor each', 'Each ammonia ligand uses one nitrogen donor. The two ligands in this silver complex give two metal–donor bonds.', 0],
+  ['Follow the two ends of one ligand', 'Two donors each', 'Each ethane-1,2-diamine ligand, or en, attaches through two nitrogens. The gold arc links the two ends of the same ligand.', 4],
+  ['Compare a different ligand count', 'Same coordination', 'Six ammonia ligands give six donor atoms. The earlier cobalt complex also has six donors, even though it has only three ligands.', 3],
+];
+
 function CoordinationVisual() {
-  const [bidentate,setBidentate]=useState(false);
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Count each donor atom that bonds to the metal</h2>
-      <p>Compare a single ammonia ligand with one ethane-1,2-diamine ligand, abbreviated en.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Ligand examples">
-        <button type="button" aria-pressed={!bidentate} onClick={()=>setBidentate(false)}>NH₃ · one donor</button>
-        <button type="button" aria-pressed={bidentate} onClick={()=>setBidentate(true)}>en · two donors</button>
-      </div>
-      <div className="hydrogen-visual-grid">
-        <figure className="coord-link-diagram" aria-label={bidentate?'One ligand bonds through both nitrogen atoms':'One ligand bonds through one nitrogen atom'}>
-          <div className="coord-link-ligand">{bidentate?'H₂N–CH₂–CH₂–NH₂':'NH₃'}</div>
-          <div className="coord-link-bonds" aria-hidden="true"><i />{bidentate && <i />}</div>
-          <div className="coord-link-metal">Metal</div>
-          <figcaption>Each gold line is one metal–donor bond.</figcaption>
-        </figure>
-        <div className="interference-explanation" role="status">
-          <dl><div><dt>Ligands shown</dt><dd>1</dd></div><div><dt>Bonded donor atoms</dt><dd>{bidentate?2:1}</dd></div></dl>
-          <p>{bidentate?'The two nitrogen atoms are part of the same molecule. Each bonds to the metal.'
-            :'Ammonia bonds through its single nitrogen donor atom.'}</p>
-        </div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={COORD_GUIDE} renderFrame={({ index, localTime }) => {
+    const complex = COORD_COMPLEXES[COORD_GUIDE[index][3]];
+    const group = Math.min(complex.groups.length - 1, Math.floor(localTime / (6 / complex.groups.length)));
+    const camera = { ...COORD_CAMERA, yaw: COORD_CAMERA.yaw + localTime * .42 };
+    return <GuidedScene label={complex.formula + '. A gold highlight follows the donors on one ligand at a time.'}
+      draw={(context, width, height) => drawCoordination(context, width, height, camera, complex, group)}
+      readings={[
+        ['Ligands', complex.groups.length],
+        ['Donors on highlighted ligand', complex.groups[group].length],
+        ['Coordination number', coordinationNumber(complex)],
+      ]} />;
+  }} note="Count the atoms bonded directly to the metal. The connector between two nitrogen atoms represents the rest of the same en ligand." />;
 }
 
 function drawCoordination(context,width,height,view,complex,selected) {
@@ -4824,7 +4346,7 @@ function CoordinationLab({lab}) {
       </section>}
       {section==='Visualize' && <CoordinationVisual />}
       {section==='Experiment' && <CoordinationExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -4835,7 +4357,7 @@ const MOLECULE_CAMERA={yaw:-.49,pitch:.36};
 const ATOM_COLORS={C:'#bfd0e0',O:'#ff9b9c',N:'#a8c4ff',H:'#edf6ff',Br:'#f6b48b',Nu:'#b9f4b2'};
 const atom=(label,x,y,z,color)=>({label,point:[x,y,z],color});
 
-function drawMolecule(context,width,height,view,atoms,bonds,focus=null) {
+function drawMolecule(context,width,height,view,atoms,bonds,focus=null,pulse=null) {
   context.clearRect(0,0,width,height);
   const scale=Math.min(width,height)*.21;
   const cos=Math.cos(view.yaw),sin=Math.sin(view.yaw);
@@ -4862,6 +4384,22 @@ function drawMolecule(context,width,height,view,atoms,bonds,focus=null) {
     }
   }
   context.setLineDash([]);
+  if (focus !== null && pulse !== null) {
+    const neighbours = bonds.filter(([from, to]) => from === focus || to === focus);
+    if (neighbours.length) {
+      const bond = neighbours[Math.floor(pulse) % neighbours.length];
+      const from = positions[focus];
+      const to = positions[bond[0] === focus ? bond[1] : bond[0]];
+      const t = pulse % 1;
+      context.beginPath();
+      context.arc(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, 6, 0, Math.PI * 2);
+      context.shadowBlur = 14;
+      context.shadowColor = '#ffd592';
+      context.fillStyle = '#fff2bd';
+      context.fill();
+      context.shadowBlur = 0;
+    }
+  }
   positions.sort((a,b)=>a.depth-b.depth);
   for(const {x,y,label,color} of positions){
     const radius=label.length<2?13:16;
@@ -4909,25 +4447,35 @@ function substitutionGeometry(mode,stage,face) {
   return {atoms,bonds};
 }
 
+const SUBSTITUTION_GUIDE = [
+  ['Watch backside attack', 'SN2 · one step', 'The incoming group approaches from the back as the other group leaves. Watch the three coloured groups flip together.', 'sn2', 0, 2],
+  ['Let the leaving group depart', 'SN1 · first step', 'The leaving group separates before the new bond forms. The three groups flatten around a positively charged carbon.', 'sn1', 0, 1],
+  ['Bond to the planar intermediate', 'SN1 · second step', 'The new group bonds to one face of the flat intermediate. In Experiment you can compare attack from either face.', 'sn1', 1, 2],
+];
+
 function SubstitutionVisual() {
-  const [mode,setMode]=useState('sn2');
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>One concerted step or two successive steps</h2>
-      <p>Compare the order in which the carbon–leaving group bond breaks and the new carbon–nucleophile bond forms.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Mechanism">
-        {['sn2','sn1'].map(value=><button type="button" key={value} aria-pressed={value===mode}
-          onClick={()=>setMode(value)}>{value==='sn1'?'SN1':'SN2'}</button>)}
-      </div>
-      <div className="galvanic-flow" role="list" aria-label="Mechanism sequence">
-        <span role="listitem">Starting haloalkane + nucleophile</span>
-        <i role="listitem" data-active="true">{mode==='sn1'?'Leaving group departs → planar carbocation':'Backside attack and leaving group departure occur in one step'}</i>
-        <span role="listitem">{mode==='sn1'?'Nucleophile attacks the carbocation → substitution product':'Inverted substitution product'}</span>
-      </div>
-      <p className="lens-optics-note" role="status">{mode==='sn1'?'The carbocation is an intermediate. In the idealised model either face is available.'
-        :'The middle geometry is a transition state. There is no stable carbocation intermediate.'}</p>
-    </section>
-  );
+  return <GuidedLesson steps={SUBSTITUTION_GUIDE} renderFrame={({ index, progress }) => {
+    const [, , , mode, start, finish] = SUBSTITUTION_GUIDE[index];
+    const position = start + (finish - start) * progress;
+    const before = Math.floor(position);
+    const after = Math.min(2, before + 1);
+    const mix = position - before;
+    const first = substitutionGeometry(mode, before, -1);
+    const last = substitutionGeometry(mode, after, -1);
+    const stage = Math.min(2, Math.round(position));
+    const current = substitutionGeometry(mode, stage, -1);
+    const atoms = current.atoms.map((entry, i) => ({
+      ...entry,
+      point: first.atoms[i].point.map((value, axis) => value + (last.atoms[i].point[axis] - value) * mix),
+    }));
+    return <GuidedScene label={mode.toUpperCase() + ' substitution geometry at ' + SUBSTITUTION_STAGES[mode][stage]}
+      draw={(context, width, height) => drawMolecule(context, width, height, MOLECULE_CAMERA, atoms, current.bonds)}
+      readings={[
+        ['Mechanism', mode.toUpperCase()],
+        ['Stage', SUBSTITUTION_STAGES[mode][stage]],
+        ['Stable intermediate', mode === 'sn1' ? 'Carbocation' : 'None'],
+      ]} />;
+  }} note="The movement is schematic. Dashed links show partial bonds. The three coloured groups let you track the change in shape." />;
 }
 
 const SUBSTITUTION_START={mode:'sn2',stage:0,face:-1};
@@ -4997,7 +4545,7 @@ function SubstitutionLab({lab}) {
       </section>}
       {section==='Visualize' && <SubstitutionVisual />}
       {section==='Experiment' && <SubstitutionExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -5041,28 +4589,29 @@ function oxygenGroup(molecule) {
   return neighbours.some(atom=>atom.aromatic) ? 'Phenol' : 'Alcohol';
 }
 
+function MolecularGuideFrame({ model, label, time, readings, focus = model.focus ?? 0 }) {
+  const camera = { ...MOLECULE_CAMERA, yaw: MOLECULE_CAMERA.yaw + .26 * Math.sin(time * 1.4) };
+  return <GuidedScene label={label}
+    draw={(context, width, height) => drawMolecule(context, width, height, camera, model.atoms, model.bonds, focus, time * 1.5)}
+    readings={readings} />;
+}
+
+const OXYGEN_GUIDE = [
+  ['Trace oxygen in ethanol', 'Alcohol', 'Oxygen is bonded to a hydrogen and a saturated carbon. Those two neighbours identify an alcohol in this example.', 0],
+  ['Trace oxygen in phenol', 'Phenol', 'Oxygen still has an O–H bond. Its other bond goes directly to an aromatic ring carbon, which makes this phenol.', 2],
+  ['Trace oxygen in dimethyl ether', 'Ether', 'Both oxygen bonds go to carbon groups. There is no hydrogen directly on oxygen.', 1],
+];
+
 function OxygenVisual() {
-  const [active,setActive]=useState(0);
-  const samples=[
-    ['Alcohol','C–O–H','The oxygen is part of an –OH group bonded to a saturated carbon.'],
-    ['Phenol','Ar–O–H','The oxygen is part of an –OH group bonded directly to an aromatic ring carbon.'],
-    ['Ether','C–O–C','The oxygen bridges two carbon groups, with no O–H bond.'],
-  ];
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Start with the two bonds on oxygen</h2>
-      <p>Follow both bonds away from oxygen. A ring matters only if oxygen is directly attached to it.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Functional group examples">
-        {samples.map(([name],index)=><button type="button" key={name} aria-pressed={active===index}
-          onClick={()=>setActive(index)}>{name}</button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <div className="galvanic-flow"><strong className="functional-formula">{samples[active][1]}</strong>
-          <span>Ar represents an aromatic ring carbon.</span></div>
-        <div className="interference-explanation" role="status"><strong>{samples[active][0]}</strong><p>{samples[active][2]}</p></div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={OXYGEN_GUIDE} renderFrame={({ index, localTime }) => {
+    const model = OXYGEN_MOLECULES[OXYGEN_GUIDE[index][3]];
+    return <MolecularGuideFrame model={model} label={model.name + ' with pulses tracing both oxygen bonds'} time={localTime}
+      readings={[
+        ['Example', model.name],
+        ['Direct neighbours', bondedNeighbours(model).map(atom => atom.label).join(' and ')],
+        ['Family', oxygenGroup(model)],
+      ]} />;
+  }} note="Follow the gold pulse out from oxygen. Look at the first atom it meets along each bond." />;
 }
 
 function OxygenExperiment({index,setIndex,highlight,setHighlight}) {
@@ -5127,7 +4676,7 @@ function OxygenGroupLab({lab}) {
       </section>}
       {section==='Visualize' && <OxygenVisual />}
       {section==='Experiment' && <OxygenExperiment index={index} setIndex={setIndex} highlight={highlight} setHighlight={setHighlight} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -5155,28 +4704,18 @@ function carbonylModel({left,right}) {
   return {atoms,bonds,name};
 }
 
+const CARBONYL_GUIDE = [
+  ['Find the hydrogen on the carbonyl carbon', 'Aldehyde', 'In ethanal, a hydrogen is bonded directly to the carbonyl carbon.', 'H'],
+  ['Find carbon on both sides', 'Ketone', 'In propanone, two carbon groups are bonded to the carbonyl carbon.', 'CH₃'],
+  ['Find the hydroxyl group', 'Carboxylic acid', 'In ethanoic acid, the same carbon is bonded to a double-bonded oxygen and a hydroxyl group.', 'OH'],
+];
 function CarbonylVisual() {
-  const [right,setRight]=useState('H');
-  const family=carbonylFamily({left:'CH₃',right});
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>One carbonyl group, three different families</h2>
-      <p>Keep CH₃–C(=O) fixed. Replace the group bonded to the remaining side of the carbonyl carbon.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Group attached to carbonyl carbon">
-        {['H','CH₃','OH'].map(group=><button type="button" key={group} aria-pressed={right===group}
-          onClick={()=>setRight(group)}>Attach {group}</button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <div className="galvanic-flow"><strong className="functional-formula">CH₃–C(=O)–{right}</strong>
-          <span>The C=O double bond stays in place.</span></div>
-        <div className="interference-explanation" role="status"><strong>{family}</strong>
-          <p>{right==='H'?'Hydrogen bonds directly to the carbonyl carbon.'
-            :right==='OH'?'A hydroxyl group bonds to the same carbon as the carbonyl oxygen, forming –COOH.'
-              :'Carbon groups occupy both sides of the carbonyl carbon.'}</p>
-        </div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={CARBONYL_GUIDE} renderFrame={({ index, localTime }) => {
+    const groups = { left: 'CH₃', right: CARBONYL_GUIDE[index][3] };
+    const model = carbonylModel(groups);
+    return <MolecularGuideFrame model={model} label={model.name + ' with a highlighted carbonyl centre'} time={localTime}
+      readings={[['Example', model.name], ['Compared group', groups.right], ['Family', carbonylFamily(groups)]]} />;
+  }} note="Follow the pulse along each bond from the carbonyl carbon. The pair of parallel lines marks C=O." />;
 }
 
 function CarbonylExperiment({setup,update}) {
@@ -5237,7 +4776,7 @@ function CarbonylLab({lab}) {
       </section>}
       {section==='Visualize' && <CarbonylVisual />}
       {section==='Experiment' && <CarbonylExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -5278,27 +4817,18 @@ function amineMolecule({chains,branched},lonePair) {
   return {atoms,bonds};
 }
 
+const AMINE_GUIDE = [
+  ['Trace the bonds in a primary amine', 'One carbon group', 'Only one carbon is attached directly to nitrogen. Two hydrogens occupy the other bonds.'],
+  ['Trace the bonds in a secondary amine', 'Two carbon groups', 'Two groups start at nitrogen. An ethyl group still counts as one direct N–C bond.'],
+  ['Trace the bonds in a tertiary amine', 'Three carbon groups', 'Three carbon groups meet nitrogen, so there are no N–H bonds in this model.'],
+];
 function AmineVisual() {
-  const [degree,setDegree]=useState(1);
-  const patterns=['R–NH₂','R–NH–R′','R–N(R′)–R″'];
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Count the carbon groups attached directly to nitrogen</h2>
-      <p>Start from ammonia’s three N–H bonds. Compare models with one, two or three hydrogens replaced by carbon groups.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Number of carbon groups">
-        {[1,2,3].map(value=><button type="button" key={value} aria-pressed={degree===value}
-          onClick={()=>setDegree(value)}>{value} carbon {value===1?'group':'groups'}</button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <div className="galvanic-flow"><strong className="functional-formula">{patterns[degree-1]}</strong>
-          <span>R, R′ and R″ stand for carbon groups.</span></div>
-        <div className="interference-explanation" role="status">
-          <strong>{AMINE_TYPES[degree-1]} amine</strong>
-          <p>{degree} direct N–C {degree===1?'bond':'bonds'} and {3-degree} N–H {degree===2?'bond':'bonds'}.</p>
-        </div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={AMINE_GUIDE} renderFrame={({ index, localTime }) => {
+    const example = AMINE_EXAMPLES[index];
+    const degree = amineDegree(example);
+    return <MolecularGuideFrame model={amineMolecule(example, true)} label={example.name + ' with pulses along its nitrogen bonds'} time={localTime}
+      readings={[['Example', example.name], ['Direct N–C bonds', degree], ['Classification', AMINE_TYPES[index] + ' amine']]} />;
+  }} note="Start counting at nitrogen. Atoms farther down a carbon chain do not add to the count." />;
 }
 
 function AmineExperiment({setup,update}) {
@@ -5360,7 +4890,7 @@ function AmineLab({lab}) {
       </section>}
       {section==='Visualize' && <AmineVisual />}
       {section==='Experiment' && <AmineExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -5408,27 +4938,28 @@ function sugarStructure(choice,unfold) {
   return {atoms,bonds,focus:sugar.free?second:bridge,open};
 }
 
+const SUGAR_GUIDE = [
+  ['Find the free centre in maltose', 'Maltose ring', 'The linkage joins one glucose’s C1 to the other glucose’s C4. The second glucose still has a free anomeric carbon.'],
+  ['Watch the reducing end open', 'Open the ring', 'The free centre lets that ring open to reveal an aldehyde. Follow C1 as the bond arrangement changes.'],
+  ['Trace sucrose’s locked centres', 'Sucrose rings', 'The linkage joins both anomeric carbons. Both are locked into the linkage, so intact sucrose has no reducing end.'],
+];
 function SugarVisual() {
-  const [selected,setSelected]=useState(0);
-  const sugar=SUGARS[selected];
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>The anomeric carbon is the key to ring opening</h2>
-      <p>Compare which atoms the oxygen bridge joins in maltose and sucrose.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Disaccharide examples">
-        {SUGARS.map(({name},index)=><button key={name} type="button" aria-pressed={selected===index}
-          onClick={()=>setSelected(index)}>{name}</button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <div className="galvanic-flow"><strong>{sugar.units}</strong><i data-active="true">{sugar.link}</i>
-          <span>{sugar.free?'Second glucose C1 remains free':'Both anomeric carbons are linked'}</span></div>
-        <div className="interference-explanation" role="status"><strong>{sugar.free?'Reducing sugar':'Non-reducing sugar'}</strong>
-          <p>{sugar.free?'A free anomeric centre lets the second glucose ring open and expose an aldehyde.'
-            :'The linkage locks both anomeric centres in their ring forms, so intact sucrose has no reducing end.'}</p>
-        </div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={SUGAR_GUIDE} renderFrame={({ index, progress, localTime }) => {
+    const choice = index === 2 ? 1 : 0;
+    const sugar = SUGARS[choice];
+    const model = sugarStructure(choice, index === 1 && progress >= .5);
+    if (index === 1) {
+      const closed = sugarStructure(0, false);
+      const open = sugarStructure(0, true);
+      model.atoms = model.atoms.map((value, i) => ({
+        ...value,
+        point: closed.atoms[i].point.map((axis, j) => axis + (open.atoms[i].point[j] - axis) * progress),
+      }));
+    }
+    return <MolecularGuideFrame model={model} label={sugar.name + (model.open ? ' with its free ring opened' : ' with ring linkage visible')}
+      time={localTime}
+      readings={[['Sugar', sugar.name], ['Reducing end', sugar.free ? 'One free centre' : 'None'], ['Linkage', sugar.link]]} />;
+  }} note="The model focuses on the ring bonds and glycosidic linkage. Most side groups and hydrogens are omitted." />;
 }
 
 function SugarExperiment({setup,update}) {
@@ -5493,7 +5024,7 @@ function SugarLab({lab}) {
       </section>}
       {section==='Visualize' && <SugarVisual />}
       {section==='Experiment' && <SugarExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -5516,27 +5047,25 @@ function pollinationType(from,to) {
   return POLLINATION_TYPES[from===to?0:FLOWERS[from].plant===FLOWERS[to].plant?1:2];
 }
 
+const POLLINATION_GUIDE = [
+  ['Move within one flower', 'Same flower', 'Pollen leaves the anther of A1 and lands on the stigma of A1. The grain stays within one flower.'],
+  ['Move between flowers on Plant A', 'Same plant', 'The grain travels from flower A1 to the stigma of A2. The flowers are different but both belong to Plant A.'],
+  ['Cross from Plant A to Plant B', 'Different plants', 'Pollen from A1 lands on B1, a flower on a different plant of the same species.'],
+];
+
 function PollinationVisual() {
-  const [to,setTo]=useState(0);
-  const type=pollinationType(0,to);
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Follow pollen from anther to stigma</h2>
-      <p>Start at flower A1. Change the destination and see whether the pollen crosses a flower boundary or a plant boundary.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Choose a route">
-        {['Same flower','Same plant, another flower','Different plant'].map((label,index)=><button type="button" key={label}
-          aria-pressed={to===index} onClick={()=>setTo(index)}>{label}</button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <figure className="pollination-map">
-          <div aria-label="Plant A"><strong>Plant A</strong><span data-destination={to===0}>A1</span><span data-destination={to===1}>A2</span></div>
-          <div aria-label="Plant B"><strong>Plant B</strong><span data-destination={to===2}>B1</span></div>
-          <figcaption>Source: A1 anther. Highlighted flower: destination stigma.</figcaption>
-        </figure>
-        <div className="interference-explanation" role="status"><strong>{type.name}</strong><p>{type.description}</p></div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={POLLINATION_GUIDE} renderFrame={({ index, progress, localTime }) => {
+    const setup = { from: 0, to: index };
+    const type = pollinationType(setup.from, setup.to);
+    const camera = { ...FLOWER_CAMERA, yaw: FLOWER_CAMERA.yaw + .1 * Math.sin(localTime * .7) };
+    return <GuidedScene label={'Pollen moves from flower A1 to flower ' + FLOWERS[index].label}
+      draw={(context, width, height) => drawPollination(context, width, height, camera, setup, progress)}
+      readings={[
+        ['From anther', 'Flower A1'],
+        ['To stigma', 'Flower ' + FLOWERS[index].label],
+        ['Pollination type', type.name],
+      ]} />;
+  }} note="The curved line shows a possible route. A real pollen grain can be carried by an animal, wind or water, depending on the plant." />;
 }
 
 function pollenPoint(from,to,progress) {
@@ -5680,7 +5209,7 @@ function PollinationLab({lab}) {
       </section>}
       {section==='Visualize' && <PollinationVisual />}
       {section==='Experiment' && <PollinationExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -5688,40 +5217,42 @@ function PollinationLab({lab}) {
 
 const FERTILISATION_LAB='class-12-lebo1-double-fertilisation';
 const EMBRYO_CAMERA={yaw:-.34,pitch:.27};
-const FUSIONS=[
-  {name:'Syngamy',count:2,result:'Zygote',outcome:'The zygote develops into the embryo.'},
-  {name:'Triple fusion',count:3,result:'Primary endosperm nucleus',outcome:'The central cell forms endosperm that supports the developing embryo.'},
-];
 const FUSION_START={egg:false,central:false};
 
 function fusionState({egg,central}) {
   return {zygote:egg?2:null,endosperm:central?3:null,count:Number(egg)+Number(central)};
 }
 
-function FertilisationVisual() {
-  const [index,setIndex]=useState(0);
-  const event=FUSIONS[index];
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Two male gametes, two different fusions</h2>
-      <p>Compare what each male gamete fuses with and what the resulting nucleus does.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Fusion events">
-        {FUSIONS.map(({name},position)=><button type="button" key={name} aria-pressed={position===index}
-          onClick={()=>setIndex(position)}>{name}</button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <figure className="fusion-figure"><div className="fusion-equation">
-          {Array.from({length:event.count},(_,position)=><span key={position} data-male={position===0}>n</span>)}
-          <strong aria-hidden="true">→</strong><span className="fusion-outcome">{event.count}n</span>
-        </div><figcaption>Gold = male gamete. Blue = egg nucleus or polar nuclei.</figcaption></figure>
-        <div className="interference-explanation" role="status"><strong>{event.result} · {event.count}n</strong>
-          <p>{index===0?'One male gamete fuses with the egg nucleus.':'One male gamete fuses with the two polar nuclei in the central cell.'} {event.outcome}</p></div>
-      </div>
-    </section>
-  );
+const FERTILISATION_GUIDE = [
+  ['Release two male gametes', 'Pollen tube', 'The pollen tube reaches the embryo sac and releases two haploid male gametes near a synergid.'],
+  ['Follow one gamete to the egg', 'Syngamy', 'One male gamete fuses with the haploid egg nucleus. The new zygote has two sets of chromosomes.'],
+  ['Follow the other gamete to the central cell', 'Triple fusion', 'The other male gamete fuses with the two polar nuclei. The primary endosperm nucleus has three sets of chromosomes.'],
+];
+
+function lerpPoint(start, end, progress) {
+  return start.map((value, axis) => value + (end[axis] - value) * progress);
 }
 
-function drawEmbryoSac(context,width,height,view,setup) {
+function FertilisationVisual() {
+  return <GuidedLesson steps={FERTILISATION_GUIDE} renderFrame={({ index, progress }) => {
+    const eggStart = [-.26, -1.11, .26];
+    const centralStart = [.01, -1.15, .26];
+    const eggPoint = index === 0 ? lerpPoint([-1.04, -1.73, .12], eggStart, progress)
+      : index === 1 ? lerpPoint(eggStart, [0, -.74, .18], progress) : eggStart;
+    const centralPoint = index === 0 ? lerpPoint([-.94, -1.65, .12], centralStart, progress)
+      : index === 2 ? lerpPoint(centralStart, [0, .27, .09], progress) : centralStart;
+    const setup = { egg: index > 1 || (index === 1 && progress >= .999), central: index === 2 && progress >= .999 };
+    return <GuidedScene label="Two male gametes travel from the pollen tube to the egg and to the central cell"
+      draw={(context, width, height) => drawEmbryoSac(context, width, height, EMBRYO_CAMERA, setup, eggPoint, centralPoint)}
+      readings={[
+        ['Egg pathway', setup.egg ? 'Zygote · 2n' : 'Egg · n'],
+        ['Central cell', setup.central ? 'Primary endosperm nucleus · 3n' : 'Polar nuclei · n + n'],
+        ['Fusions shown', fusionState(setup).count + ' of 2'],
+      ]} />;
+  }} note="The model shows each fusion separately so you can follow both paths. Gold marks the male gametes." />;
+}
+
+function drawEmbryoSac(context,width,height,view,setup,eggPoint=[-.26,-1.11,.26],centralPoint=[.01,-1.15,.26]) {
   context.clearRect(0,0,width,height);
   const scale=Math.min(width/5.2,height/4.65);
   const yaw=Math.cos(view.yaw),sin=Math.sin(view.yaw);
@@ -5781,8 +5312,8 @@ function drawEmbryoSac(context,width,height,view,setup) {
     cell([.23,.27,.06],.135,'#a7d6fb','n');
     label('Polar nuclei',[1.16,.42,0]);
   }
-  if(!setup.egg)cell([-.26,-1.11,.26],.105,'#ffcf88','n');
-  if(!setup.central)cell([.01,-1.15,.26],.105,'#ffcf88','n');
+  if(!setup.egg)cell(eggPoint,.105,'#ffcf88','n');
+  if(!setup.central)cell(centralPoint,.105,'#ffcf88','n');
 }
 
 function FertilisationExperiment({setup,update}) {
@@ -5841,7 +5372,7 @@ function FertilisationLab({lab}) {
       </section>}
       {section==='Visualize' && <FertilisationVisual />}
       {section==='Experiment' && <FertilisationExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -5863,32 +5394,20 @@ function developmentPoint(step,rightSide) {
   return [rightSide?-x:x,y,z];
 }
 
+const DEVELOPMENT_GUIDE = DEVELOPMENT_STAGES.map(({ name, note }) => [name, name, note]);
+
 function DevelopmentVisual() {
-  const [location,setLocation]=useState(0);
-  const points=[
-    ['Ovary','Ovulation','An oocyte is released from the ovary.'],
-    ['Oviduct','Fertilisation and early cleavage','The zygote forms in the oviduct. It begins dividing on its way toward the uterus.'],
-    ['Uterus','Blastocyst and implantation','The blastocyst reaches the uterus and implants in the lining.'],
-  ];
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Fertilisation and implantation happen in different places</h2>
-      <p>Follow the route through three locations.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Locations along the route">
-        {points.map(([place],index)=><button key={place} type="button" aria-pressed={location===index}
-          onClick={()=>setLocation(index)}>{place}</button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <div className="galvanic-flow" aria-label="Route overview">
-          {points.map(([place,event],index)=><span key={place} data-active={location===index}>{place} · {event}</span>)}
-        </div>
-        <div className="interference-explanation" role="status"><strong>{points[location][1]}</strong><p>{points[location][2]}</p></div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={DEVELOPMENT_GUIDE} renderFrame={({ index, progress }) => {
+    const active = progress >= .65 ? index : Math.max(0, index - 1);
+    const point = lerpPoint(developmentPoint(Math.max(0, index - 1), false), developmentPoint(index, false), progress);
+    const stage = DEVELOPMENT_STAGES[active];
+    return <GuidedScene label={'Anatomical cutaway showing ' + stage.name.toLowerCase() + ' along the route'}
+      draw={(context, width, height) => drawDevelopment(context, width, height, REPRO_CAMERA, active, false, point)}
+      readings={[['Stage', stage.name], ['Location', stage.place]]} />;
+  }} note="The route is schematic. Equal playback steps do not represent equal amounts of biological time." />;
 }
 
-function drawDevelopment(context,width,height,view,step,rightSide) {
+function drawDevelopment(context,width,height,view,step,rightSide,markerPoint) {
   context.clearRect(0,0,width,height);
   const scale=Math.min(width/180,height/106);
   const yaw=Math.cos(view.yaw),sin=Math.sin(view.yaw);
@@ -5937,7 +5456,7 @@ function drawDevelopment(context,width,height,view,step,rightSide) {
   context.setLineDash([4,4]);
   trace(route,'#ffcf88',1.45);
   context.setLineDash([]);
-  const point=developmentPoint(step,rightSide);
+  const point=markerPoint ?? developmentPoint(step,rightSide);
   const [x,y]=project(point);
   const color=step===0?'#ffddad':'#c6f5a2';
   context.beginPath();
@@ -6025,7 +5544,7 @@ function DevelopmentLab({lab}) {
       </section>}
       {section==='Visualize' && <DevelopmentVisual />}
       {section==='Experiment' && <DevelopmentExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -6039,31 +5558,29 @@ function pathwayState({barrier,suppress}) {
   return {spermPasses:!barrier,ovulation:!suppress,pathsMeet:!barrier&&!suppress};
 }
 
+const CONTRACEPTION_GUIDE = [
+  ['Follow the two prerequisites', 'Both routes', 'Fertilisation requires an available oocyte and sperm to reach it. The tracks represent those two prerequisites.', false, false],
+  ['Block sperm passage', 'Physical barrier', 'The barrier interrupts sperm passage. The oocyte release pathway can still proceed.', true, false],
+  ['Suppress ovulation', 'Suppress ovulation', 'In this example, sperm passage remains possible, but an oocyte is not released for fertilisation.', false, true],
+];
+
 function ContraceptionVisual() {
-  const [hormonal,setHormonal]=useState(false);
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Different methods act at different points</h2>
-      <p>Compare a physical barrier with a method that suppresses ovulation.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Contraceptive mechanisms">
-        <button type="button" aria-pressed={!hormonal} onClick={()=>setHormonal(false)}>Barrier</button>
-        <button type="button" aria-pressed={hormonal} onClick={()=>setHormonal(true)}>Ovulation suppression</button>
-      </div>
-      <div className="hydrogen-visual-grid">
-        <div className="galvanic-flow">
-          <span data-active={!hormonal}>Sperm passage {hormonal?'may occur':'is blocked by a physical barrier'}</span>
-          <span data-active={hormonal}>Ovulation {hormonal?'is suppressed in this example':'can still occur'}</span>
-          <strong>These routes normally have to meet for fertilisation.</strong>
-        </div>
-        <div className="interference-explanation" role="status"><strong>{hormonal?'Hormonal mechanism':'Physical mechanism'}</strong>
-          <p>{hormonal?'Some hormonal methods act by preventing release of an oocyte.'
-            :'A barrier acts on sperm passage. It does not act by suppressing ovulation.'}</p></div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={CONTRACEPTION_GUIDE} renderFrame={({ index, progress, localTime }) => {
+    const [, , , barrier, suppress] = CONTRACEPTION_GUIDE[index];
+    const setup = { barrier, suppress, step: 2 };
+    const outcome = pathwayState(setup);
+    const camera = { ...PATHWAY_CAMERA, yaw: PATHWAY_CAMERA.yaw + .1 * Math.sin(localTime) };
+    return <GuidedScene label="Two schematic tracks represent sperm passage and oocyte release"
+      draw={(context, width, height) => drawContraceptivePaths(context, width, height, camera, setup, progress)}
+      readings={[
+        ['Sperm passage', outcome.spermPasses ? 'Possible' : 'Blocked'],
+        ['Oocyte release', outcome.ovulation ? 'Possible' : 'Suppressed'],
+        ['Routes can meet', outcome.pathsMeet ? 'Yes' : 'No'],
+      ]} />;
+  }} note="The tracks describe biological mechanisms. The lesson uses a simplified model and does not give effectiveness estimates." />;
 }
 
-function drawContraceptivePaths(context,width,height,view,setup) {
+function drawContraceptivePaths(context,width,height,view,setup,progress=setup.step/2) {
   context.clearRect(0,0,width,height);
   const scale=Math.min(width/168,height/98);
   const cos=Math.cos(view.yaw),sin=Math.sin(view.yaw);
@@ -6109,12 +5626,13 @@ function drawContraceptivePaths(context,width,height,view,setup) {
       label('Blocked',[stop,-15,z], '#ffbac9');
     }
   }
-  if(setup.step===0){
-    marker(routes[0].start,routes[0].color);
-    marker(routes[1].start,routes[1].color);
-  }else{
-    marker(setup.barrier?[-32,0,23]:setup.step===1?[0,0,23]:[43,0,1],routes[0].color);
-    marker(setup.suppress?routes[1].start:setup.step===1?[0,0,-23]:[51,0,-1],routes[1].color);
+  for (const [index, route] of routes.entries()) {
+    const middle = [0, 0, route.start[2]];
+    const stop = index === 0 ? setup.barrier ? .22 : 1 : setup.suppress ? 0 : 1;
+    const t = Math.min(progress, stop);
+    const point = t < .5 ? lerpPoint(route.start, middle, t * 2)
+      : lerpPoint(middle, index === 0 ? [43, 0, 1] : [51, 0, -1], (t - .5) * 2);
+    marker(point, route.color);
   }
   label('Possible meeting point',[47,15,0],'#dceaff');
 }
@@ -6180,7 +5698,7 @@ function ContraceptionLab({lab}) {
       </section>}
       {section==='Visualize' && <ContraceptionVisual />}
       {section==='Experiment' && <ContraceptionExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -6201,29 +5719,48 @@ function peaCounts(trials) {
   return counts;
 }
 
+const INHERITANCE_GUIDE = [
+  ['Combine alleles from each parent', 'Tt × Tt', 'Each parent can pass on T or t. Follow one allele from each parent into each box.', 'Tt'],
+  ['Compare a test cross', 'Tt × tt', 'The second parent can only pass on t. Now half the boxes are Tt and half are tt.', 'tt'],
+];
+
+function PunnettSquare({ first, second, highlight, revealed }) {
+  const outcomes = peaCross(first, second);
+  return <table className="punnett-motion">
+    <caption>Possible outcomes for {first} × {second}</caption>
+    <thead><tr><th scope="col">Parent alleles</th>
+      {[...second].map((allele, column) => <th key={column} scope="col" data-hot={highlight % 2 === column}>{allele}</th>)}
+    </tr></thead>
+    <tbody>{[...first].map((allele, row) => <tr key={row}>
+      <th scope="row" data-hot={Math.floor(highlight / 2) === row}>{allele}</th>
+      {[0, 1].map(column => {
+        const index = row * 2 + column;
+        return <td key={column} data-hot={index === highlight} data-dwarf={outcomes[index] === 'tt'}>
+          {index < revealed ? <><strong>{outcomes[index]}</strong><small>{outcomes[index] === 'tt' ? 'Dwarf' : 'Tall'}</small></>
+            : <span aria-label="Outcome pending">·</span>}
+        </td>;
+      })}
+    </tr>)}</tbody>
+  </table>;
+}
+
 function InheritanceVisual() {
-  const [testCross,setTestCross]=useState(false);
-  const second=testCross?'tt':'Tt';
-  const outcomes=peaCross('Tt',second);
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Each offspring gets one allele from each parent</h2>
-      <p>Keep one parent Tt. Change the other parent and compare the four equally likely allele combinations.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Choose a parent cross">
-        <button type="button" aria-pressed={!testCross} onClick={()=>setTestCross(false)}>Tt × Tt</button>
-        <button type="button" aria-pressed={testCross} onClick={()=>setTestCross(true)}>Tt × tt</button>
+  return <GuidedLesson steps={INHERITANCE_GUIDE} renderFrame={({ index, progress }) => {
+    const second = INHERITANCE_GUIDE[index][3];
+    const count = Math.min(4, Math.floor(progress * 4 + 1e-8));
+    const outcomes = peaCross('Tt', second);
+    const dwarf = outcomes.filter(genotype => genotype === 'tt').length;
+    return <>
+      <div className="electric-stage punnett-motion-stage">
+        <PunnettSquare first="Tt" second={second} highlight={Math.min(3, count)} revealed={count} />
       </div>
-      <div className="hydrogen-visual-grid">
-        <div className="inheritance-outcomes" role="group" aria-label="Four allele combinations">
-          {outcomes.map((genotype,index)=><div key={index} data-dwarf={genotype==='tt'}>
-            <strong>{genotype}</strong><span>{genotype==='tt'?'Dwarf':'Tall'}</span>
-          </div>)}
-        </div>
-        <div className="interference-explanation" role="status"><strong>{testCross?'1 tall : 1 dwarf':'3 tall : 1 dwarf'}</strong>
-          <p>In this example T is dominant. TT and Tt plants are both tall, while tt plants are dwarf.</p></div>
-      </div>
-    </section>
-  );
+      <dl className="gauss-guide-values">
+        <div><dt>Parent cross</dt><dd>Tt × {second}</dd></div>
+        <div><dt>Expected tall</dt><dd>{(4 - dwarf) * 25}%</dd></div>
+        <div><dt>Expected dwarf</dt><dd>{dwarf * 25}%</dd></div>
+      </dl>
+    </>;
+  }} note="Each box is equally likely in the model. The proportions are predictions, and small samples can differ." />;
 }
 
 function drawPeaBoard(context,width,height,view,first,second,outcomes,last) {
@@ -6345,7 +5882,7 @@ function InheritanceLab({lab}) {
       </section>}
       {section==='Visualize' && <InheritanceVisual />}
       {section==='Experiment' && <InheritanceExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -6366,30 +5903,36 @@ function pairing(base) {
   return {partner,count};
 }
 
+const DNA_GUIDE = [
+  ['Pair adenine with thymine', 'A–T', 'The two bases face each other across the helix and pair through two hydrogen bonds.', 0],
+  ['Pair guanine with cytosine', 'G–C', 'Guanine pairs with cytosine through three hydrogen bonds. Both pairs put one larger base across from one smaller base.', 1],
+  ['Read the two strands', 'Antiparallel strands', 'Follow the end labels. A 5′ end on one strand is beside a 3′ end on the other, so the backbones run in opposite directions.', 2],
+];
+
 function DnaVisual() {
-  const [base,setBase]=useState('A');
-  const {partner,count}=pairing(base);
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Each DNA base has a complementary partner</h2>
-      <p>Switch pair type and compare the hydrogen bonds across the two strands.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Base pair types">
-        <button type="button" aria-pressed={base==='A'} onClick={()=>setBase('A')}>A–T</button>
-        <button type="button" aria-pressed={base==='G'} onClick={()=>setBase('G')}>G–C</button>
-      </div>
-      <div className="hydrogen-visual-grid">
-        <figure className="dna-pair">
-          <span style={{background:DNA_BASES[base].color}}>{base}</span>
-          <div className="dna-bond-stack" aria-hidden="true">{Array.from({length:count},(_,index)=><i key={index} />)}</div>
-          <span style={{background:DNA_BASES[partner].color}}>{partner}</span>
-          <figcaption>Dashed lines show hydrogen bonds between the bases.</figcaption>
-        </figure>
-        <div className="interference-explanation" role="status"><strong>{DNA_BASES[base].name} + {DNA_BASES[partner].name}</strong>
-          <p>{count} hydrogen bonds. Both pair types put one purine opposite one pyrimidine, helping keep the helix width uniform.</p>
+  return <GuidedLesson steps={DNA_GUIDE} renderFrame={({ index, progress, localTime }) => {
+    const row = DNA_GUIDE[index][3];
+    const base = DNA_START.bases[row];
+    const { partner, count } = pairing(base);
+    const setup = { ...DNA_START, index: row };
+    const camera = { ...DNA_CAMERA, yaw: DNA_CAMERA.yaw + localTime * .44 };
+    return <GuidedScene label="Rotating DNA helix with opposite strand directions marked"
+      draw={(context, width, height) => drawDna(context, width, height, camera, setup)}
+      readings={[
+        ['Selected pair', base + '–' + partner],
+        ['Hydrogen bonds', count],
+        ['Strand orientation', 'Antiparallel'],
+      ]}>
+      {index < 2 && <figure className="dna-pair" aria-label={'Close-up of the ' + base + '–' + partner + ' base pair'}>
+        <span style={{ background: DNA_BASES[base].color, translate: -32 * (1 - progress) + 'px' }}>{base}</span>
+        <div className="dna-bond-stack" aria-hidden="true">
+          {Array.from({ length: count }, (_, bond) => <i key={bond} style={{ opacity: Math.max(0, progress * 2 - 1) }} />)}
         </div>
-      </div>
-    </section>
-  );
+        <span style={{ background: DNA_BASES[partner].color, translate: 32 * (1 - progress) + 'px' }}>{partner}</span>
+        <figcaption>Dashed lines represent hydrogen bonds. The close-up is schematic.</figcaption>
+      </figure>}
+    </GuidedScene>;
+  }} note="The outer strands are the sugar–phosphate backbones. The paired bases face inward." />;
 }
 
 function dnaPosition(row,strand,radius=22) {
@@ -6507,14 +6050,13 @@ function DnaLab({lab}) {
       </section>}
       {section==='Visualize' && <DnaVisual />}
       {section==='Experiment' && <DnaExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
 
 
 const HARDY_LAB='class-12-lebo1-hardy-weinberg-proportions';
-const HARDY_CAMERA={yaw:-.4,pitch:.53};
 const HARDY_START={p:.5,size:60,sample:[]};
 const HARDY_KEYS=['AA','Aa','aa'];
 const HARDY_COLOURS=['#8ee9fa','#d2b8ff','#ffcf88'];
@@ -6531,55 +6073,57 @@ function hardySample(p,size,random=Math.random) {
   });
 }
 
+const HARDY_STEPS = [
+  ['Draw two alleles from an even pool', 'Equal frequencies', 'Each draw has equal chances of A and a. Follow A then a and a then A, which both form Aa.', .5],
+  ['Make A less common', 'Fewer A alleles', 'As p falls to 0.20, AA becomes less likely and aa becomes more likely. The two ways to form Aa still have equal chances.', .2],
+  ['Make A more common', 'More A alleles', 'At p = 0.80 the homozygote chances swap. The Aa share returns to 32% because the product pq is the same as at p = 0.20.', .8],
+];
+
 function HardyVisual() {
-  const [p,setP]=useState(.5);
-  const q=1-p;
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Two ways to make a heterozygote</h2>
-      <p>Draw two alleles from the same pool. One A and one a can arrive in either order.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Compare starting allele proportions">
-        {[.2,.5,.8].map(value=><button type="button" key={value} aria-pressed={p===value} onClick={()=>setP(value)}>p = {value}</button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <div className="inheritance-outcomes" aria-label="The four possible draws">
-          {[['AA',p*p],['Aa',p*q],['aA',p*q],['aa',q*q]].map(([key,part])=><div key={key} data-dwarf={key==='aa'}>
-            <strong>{key}</strong><span>{(part*100).toFixed(0)}%</span></div>)}
+  return <GuidedLesson steps={HARDY_STEPS} renderFrame={({ index, progress }) => {
+    const target = HARDY_STEPS[index][3];
+    const start = HARDY_STEPS[Math.max(0, index - 1)][3];
+    const p = start + (target - start) * progress;
+    const q = 1 - p;
+    const [dominant, mixed, recessive] = hardyProportions(p);
+    const routes = [
+      ['A then A', 'p²', dominant, HARDY_COLOURS[0]],
+      ['A then a', 'pq', p * q, HARDY_COLOURS[1]],
+      ['a then A', 'qp', p * q, HARDY_COLOURS[1]],
+      ['a then a', 'q²', recessive, HARDY_COLOURS[2]],
+    ];
+    return <>
+      <div className="electric-stage hardy-motion">
+        <div className="hardy-motion-pool" aria-label={'Allele pool: p ' + p.toFixed(2) + ', q ' + q.toFixed(2)}>
+          <span style={{ width: p * 100 + '%' }}>A · {p.toFixed(2)}</span>
+          <span style={{ width: q * 100 + '%' }}>a · {q.toFixed(2)}</span>
         </div>
-        <div className="interference-explanation" role="status"><strong>Aa total · {(2*p*q*100).toFixed(0)}%</strong>
-          <p>A then a contributes pq. The reverse order contributes another pq. Together they give 2pq.</p></div>
+        <div className="hardy-motion-routes" aria-label="Four ways to draw two alleles">
+          {routes.map(([label, symbol, probability, color]) => <div key={label}>
+            <span>{label} <small>{symbol}</small></span>
+            <span className="hardy-meter" aria-hidden="true"><i style={{ width: probability * 100 + '%', background: color }} /></span>
+            <strong>{(probability * 100).toFixed(1)}%</strong>
+          </div>)}
+        </div>
+        <p className="electric-stage-caption">Both violet routes produce Aa. Add them to get 2pq.</p>
       </div>
-    </section>
-  );
+      <dl className="gauss-guide-values">
+        <div><dt>AA · p²</dt><dd>{(dominant * 100).toFixed(1)}%</dd></div>
+        <div><dt>Aa · 2pq</dt><dd>{(mixed * 100).toFixed(1)}%</dd></div>
+        <div><dt>aa · q²</dt><dd>{(recessive * 100).toFixed(1)}%</dd></div>
+      </dl>
+    </>;
+  }} note="The bars show expected proportions for independent draws from the same allele pool." />;
 }
 
-function drawHardySample(context,width,height,view,sample) {
-  context.clearRect(0,0,width,height);
-  const scale=Math.min(width/154,height/113);
-  const cos=Math.cos(view.yaw),sin=Math.sin(view.yaw);
-  const project=([x,y,z])=>[width*.5+scale*(x*cos+z*sin),height*.52+scale*((z*cos-x*sin)*Math.sin(view.pitch)-y*Math.cos(view.pitch))];
-  function trace(points,color,fill) {
-    context.beginPath();
-    points.forEach((point,index)=>{
-      const [x,y]=project(point);
-      if(index===0)context.moveTo(x,y);
-      else context.lineTo(x,y);
-    });
-    context.closePath();
-    context.fillStyle=fill;
-    context.fill();
-    context.strokeStyle=color;
-    context.stroke();
-  }
-  trace([[-56,-10,-38],[56,-10,-38],[56,-10,38],[-56,-10,38]],'#6384a4','#263a52');
-  for(const [index,genotype] of sample.entries()){
-    const column=index%12,row=Math.floor(index/12);
-    const [x,y]=project([-49+column*8.9,-3,-31+row*6.9]);
-    context.beginPath();
-    context.arc(x,y,Math.max(2.25,scale*1.8),0,Math.PI*2);
-    context.fillStyle=HARDY_COLOURS[HARDY_KEYS.indexOf(genotype)];
-    context.fill();
-  }
+function HardySampleGrid({ sample }) {
+  return <figure className="hardy-sample-grid">
+    <figcaption>{sample.length ? sample.length + ' sampled individuals' : 'Draw a sample to populate the grid'}</figcaption>
+    {sample.length > 0 && <div aria-hidden="true">
+      {sample.map((genotype, index) => <span key={index}
+        style={{ background: HARDY_COLOURS[HARDY_KEYS.indexOf(genotype)] }} />)}
+    </div>}
+  </figure>;
 }
 
 function HardyExperiment({setup,update}) {
@@ -6591,9 +6135,7 @@ function HardyExperiment({setup,update}) {
         <p>Try several samples at p = 0.50. Compare small and large samples, then change p and see which genotype increases.</p></div>
       <div className="lens-grid">
         <div>
-          <OpticalScene initialView={HARDY_CAMERA} alternateView={CIRCUIT_TOP} alternateLabel="Top view"
-            label={`Rotatable population tray containing ${setup.sample.length} sampled individuals`}
-            draw={(context,width,height,view)=>drawHardySample(context,width,height,view,setup.sample)} />
+          <HardySampleGrid sample={setup.sample} />
           <p className="lens-optics-note">Cyan = AA. Violet = Aa. Gold = aa. Each marker represents one sampled individual.</p>
           <div className="photo-table"><table><caption>Genotype proportions</caption>
             <thead><tr><th scope="col">Genotype</th><th scope="col">Expected</th><th scope="col">Observed count</th><th scope="col">Observed proportion</th></tr></thead>
@@ -6644,7 +6186,7 @@ function HardyLab({lab}) {
       </section>}
       {section==='Visualize' && <HardyVisual />}
       {section==='Experiment' && <HardyExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -6673,31 +6215,34 @@ function advanceImmuneEncounter(state) {
   return { ...state, step, memory };
 }
 
+const IMMUNITY_GUIDE = [
+  ['Stop at intact skin', 'Skin barrier', 'The gold shape reaches the intact skin barrier and stops outside. The barrier works without recognising a particular antigen.', false, false],
+  ['Build a first response', 'First encounter', 'Start with an imaginary antigen already inside. The antibody response takes time to build and can leave memory for that antigen.', true, false],
+  ['Recognise the same antigen', 'Repeat encounter', 'Start at the same point with the same antigen. Now memory supports a quicker, larger response within the same modelled interval.', true, true],
+];
+
 function ImmunityVisual() {
-  const [adaptive,setAdaptive]=useState(false);
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Broad barriers and specific memory have different jobs</h2>
-      <p>Compare the skin barrier with a response that recognises an antigen it has encountered before.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Defence types">
-        <button type="button" aria-pressed={!adaptive} onClick={()=>setAdaptive(false)}>Innate barrier</button>
-        <button type="button" aria-pressed={adaptive} onClick={()=>setAdaptive(true)}>Adaptive memory</button>
-      </div>
-      <div className="hydrogen-visual-grid">
-        <div className="galvanic-flow" aria-label="Defence sequence">
-          {(adaptive?['First encounter','Antigen-specific response','Memory supports a faster response later']
-            :['Foreign material reaches skin','Skin provides a physical barrier','The barrier acts broadly']).map((label,index)=>
-            <span key={label} data-active={index===1}>{label}</span>)}
-        </div>
-        <div className="interference-explanation" role="status"><strong>{adaptive?'Specific memory':'Broad protection'}</strong>
-          <p>{adaptive?'Memory cells support a stronger response when the same antigen is encountered again.'
-            :'Intact skin helps block entry. It does not need an earlier encounter with a specific antigen.'}</p></div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={IMMUNITY_GUIDE} renderFrame={({ index, progress, localTime }) => {
+    const [, , , inside, remembered] = IMMUNITY_GUIDE[index];
+    const response = immuneResponse(inside, remembered);
+    const event = { symbol: 0, inside, response };
+    const stage = progress * 3;
+    const step = Math.floor(stage);
+    const start = immuneMarkers(response, step);
+    const target = immuneMarkers(response, Math.min(3, step + 1));
+    const markers = start + (target - start) * (stage - step);
+    const camera = { ...IMMUNITY_CAMERA, yaw: IMMUNITY_CAMERA.yaw + .08 * Math.sin(localTime) };
+    return <GuidedScene label="An imaginary antigen and a schematic antibody response"
+      draw={(context, width, height) => drawImmuneArena(context, width, height, camera, event, step, progress, markers)}
+      readings={[
+        ['Response', response],
+        ['Memory at start', remembered ? 'Same antigen' : 'None'],
+        ['Antibody markers', Math.round(markers)],
+      ]} />;
+  }} note="Gold represents the same imaginary antigen throughout. Blue Y shapes compare the timing and strength of a schematic response." />;
 }
 
-function drawImmuneArena(context,width,height,view,event,step) {
+function drawImmuneArena(context,width,height,view,event,step,progress=step===0?0:1,markers) {
   context.clearRect(0,0,width,height);
   const scale=Math.min(width/165,height/102);
   const yaw=Math.cos(view.yaw),sin=Math.sin(view.yaw);
@@ -6726,7 +6271,7 @@ function drawImmuneArena(context,width,height,view,event,step) {
   label('Outside',[-42,-27,4]);
   label('Inside',[38,-27,4]);
   if(!event)return;
-  const x=event.inside?25:step===0?-52:-20;
+  const x=event.inside?25:-52+32*progress;
   const [cx,cy]=project([x,3,3]);
   context.beginPath();
   if(event.symbol===0)context.arc(cx,cy,8,0,Math.PI*2);
@@ -6735,14 +6280,16 @@ function drawImmuneArena(context,width,height,view,event,step) {
   }
   context.fillStyle='#ffcf88';
   context.fill();
-  const count=immuneMarkers(event.response,step);
+  const count=markers??immuneMarkers(event.response,step);
   for(let index=0;index<count;index++){
     const offset=index*2.39996323;
     const rx=25+16*Math.cos(offset);
     const y=2+13*Math.sin(offset);
     const z=(index%3-1)*10;
+    context.globalAlpha = Math.min(1, count - index);
     line([[rx,y-3,z],[rx,y,z],[rx-2,y+3,z]],'#9adfff',1.9);
     line([[rx,y,z],[rx+2,y+3,z]],'#9adfff',1.9);
+    context.globalAlpha = 1;
   }
 }
 
@@ -6815,7 +6362,7 @@ function ImmunityLab({lab}) {
       </section>}
       {section==='Visualize' && <ImmunityVisual />}
       {section==='Experiment' && <ImmunityExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -6836,28 +6383,25 @@ function microbeStage({milk,enabled,step}) {
   return {label:MICROBIAL_PATHS[route][step],change:changes[step],fraction:milk?1:[1,.6,.3][step]};
 }
 
+const MICROBES_GUIDE = [
+  ['Acidity changes milk proteins', 'Milk to curd', 'Lactic acid bacteria produce acid. As acidity rises, milk proteins come together and the milk thickens.', true, 0, 2],
+  ['Biodegradable material is reduced', 'Organic matter', 'In secondary treatment, microbial flocs use biodegradable organic matter. Watch the gold markers fade as less remains.', false, 0, 1],
+  ['Flocs settle out', 'Settling', 'The green flocs collect at the bottom. The treated liquid now has a lower biochemical oxygen demand (BOD).', false, 1, 2],
+];
+
 function MicrobesVisual() {
-  const [milk,setMilk]=useState(true);
-  const labels=MICROBIAL_PATHS[milk?'milk':'treatment'];
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Useful microbes change what is in their surroundings</h2>
-      <p>Compare what microbes change in milk with what they remove during secondary wastewater treatment.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Microbial applications">
-        <button type="button" aria-pressed={milk} onClick={()=>setMilk(true)}>Milk to curd</button>
-        <button type="button" aria-pressed={!milk} onClick={()=>setMilk(false)}>Secondary treatment</button>
-      </div>
-      <div className="hydrogen-visual-grid">
-        <div className="galvanic-flow">{labels.map((label,index)=><span key={label} data-active={index===1}>{label}</span>)}</div>
-        <div className="interference-explanation" role="status"><strong>{milk?'Acid changes the milk proteins':'Less biodegradable organic matter remains'}</strong>
-          <p>{milk?'Lactic acid bacteria acidify milk. The changing acidity causes milk proteins to coagulate.'
-            :'Aerobic microbial flocs consume biodegradable organic material, lowering the effluent’s biochemical oxygen demand.'}</p></div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={MICROBES_GUIDE} renderFrame={({ index, progress }) => {
+    const [, , , milk, from, to] = MICROBES_GUIDE[index];
+    const phase = from + (to - from) * progress;
+    const setup = { milk, enabled: true, step: Math.round(phase) };
+    const { label, change } = microbeStage(setup);
+    return <GuidedScene label={milk ? 'Milk proteins moving into groups' : 'Organic matter decreases and microbial flocs settle'}
+      draw={(context, width, height) => drawMicrobialProcess(context, width, height, MICROBES_CAMERA, setup, phase)}
+      readings={[['Material', milk ? 'Milk' : 'Wastewater'], ['Stage', label], ['Observation', change]]} />;
+  }} note="Gold represents milk proteins or biodegradable material, depending on the sample. Green represents flocs. Marker counts are illustrative." />;
 }
 
-function drawMicrobialProcess(context,width,height,view,setup) {
+function drawMicrobialProcess(context,width,height,view,setup,phase=setup.enabled?setup.step:0) {
   context.clearRect(0,0,width,height);
   const scale=Math.min(width/135,height/104);
   const yaw=Math.cos(view.yaw),sin=Math.sin(view.yaw);
@@ -6883,29 +6427,33 @@ function drawMicrobialProcess(context,width,height,view,setup) {
   for(const x of [-33,33])shape([[x,-24,0],[x,22,0]],'#a1bfdc');
   shape(ring(22),'#b6d0e8');
 
-  const {fraction}=microbeStage(setup);
-  const step=setup.enabled?setup.step:0;
-  const count=setup.milk?24:Math.round(32*fraction);
+  const fraction = phase <= 1 ? 1 - .4 * phase : .6 - .3 * (phase - 1);
+  const grouping = setup.milk ? Math.max(0, phase - 1) : 0;
+  const count = setup.milk ? 24 : 32 * fraction;
   for(let index=0;index<count;index++){
     const angle=index*2.39996323;
     const distance=11+(index%4)*5;
-    const grouped=setup.milk && step===2;
-    const offset=grouped?8:distance;
-    const x=Math.cos(angle)*offset+(grouped?(index%3-1)*12:0);
+    const offset=distance+(8-distance)*grouping;
+    const x=Math.cos(angle)*offset+(index%3-1)*12*grouping;
     const y=-20+(index*17%22);
     const z=Math.sin(angle)*offset*.72;
     context.beginPath();
-    context.arc(...project([x,y,z]),grouped?3.7:2.4,0,2*Math.PI);
+    context.arc(...project([x,y,z]),2.4+1.3*grouping,0,2*Math.PI);
+    context.globalAlpha = Math.min(1, count - index);
     context.fillStyle=setup.milk?'#ffe2b2':'#f3bb89';
     context.fill();
+    context.globalAlpha = 1;
   }
-  if(!setup.milk && step>0)for(let index=0;index<7;index++){
+  if(!setup.milk && phase>0)for(let index=0;index<7;index++){
     const x=(index-3)*7;
-    const y=step===2?-23:-18+(index*7%19);
+    const floating=-18+(index*7%19);
+    const y=floating+(-23-floating)*Math.max(0,phase-1);
     context.beginPath();
     context.arc(...project([x,y,5]),4.4,0,2*Math.PI);
     context.fillStyle='#9dd6aa';
+    context.globalAlpha = Math.min(1, phase);
     context.fill();
+    context.globalAlpha = 1;
   }
 }
 
@@ -6963,14 +6511,14 @@ function MicrobesLab({lab}) {
       </section>}
       {section==='Visualize' && <MicrobesVisual />}
       {section==='Experiment' && <MicrobesExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
 
 
 const GEL_LAB='class-12-lebo1-size-separation-on-a-gel';
-const GEL_CAMERA={yaw:-.31,pitch:.58};
+const GEL_BAND_COLORS = ['#43e6ed', '#d0a3ff', '#ffc370'];
 const GEL_SIZES=['Short','Medium','Long'];
 const GEL_MIXES=[[0,2],[0,1],[1,2]];
 const GEL_START={mix:0,progress:0,selected:0};
@@ -6979,69 +6527,39 @@ function gelPosition(size,progress) {
   return progress*[1,.69,.39][size];
 }
 
-function GelVisual() {
-  const [advanced,setAdvanced]=useState(false);
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Smaller fragments move farther through the matrix</h2>
-      <p>Both groups start at the same end. Move the illustration forward and compare where they reach.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Migration example">
-        <button type="button" aria-pressed={!advanced} onClick={()=>setAdvanced(false)}>At the wells</button>
-        <button type="button" aria-pressed={advanced} onClick={()=>setAdvanced(true)}>After migration</button>
+const GEL_GUIDE = [
+  ['All fragments start in the wells', 'Start together', 'The reference and sample contain different mixtures. Every fragment begins at its lane’s starting well.'],
+  ['Shorter fragments move farther', 'Watch migration', 'The gel acts like a sieve. Under the same conditions, shorter fragments move faster through it than longer fragments.'],
+  ['Matching heights show matching sizes', 'Compare bands', 'Read across the lanes. Bands that end up the same distance from the wells represent fragments of the same size in this model.'],
+];
+
+function GelDiagram({ setup }) {
+  const lanes = [['Reference', [0, 1, 2]], ['Sample', GEL_MIXES[setup.mix]]];
+  return <div className="gel-board" role="img"
+    aria-label="Top-down gel with bands moving away from the wells. Equal distances indicate equal size.">
+    <div className="gel-board-scale" aria-hidden="true"><span>Wells</span><span>↓</span><span>Farther</span></div>
+    {lanes.map(([label, sizes], index) => <div key={label} className="gel-board-column" aria-hidden="true">
+      <strong>{label}</strong>
+      <div className="gel-board-track" data-selected={setup.selected === index}>
+        <div className="gel-board-well" />
+        {sizes.map(size => <span key={size} className="gel-board-band"
+          style={{ top: (12 + gelPosition(size, setup.progress) * 76) + '%', '--band-color': GEL_BAND_COLORS[size] }} />)}
       </div>
-      <div className="hydrogen-visual-grid">
-        <figure className="gel-migration"><div><span>Short</span><i style={{left:advanced?'86%':'29%'}} /></div>
-          <div><span>Long</span><i style={{left:advanced?'51%':'29%'}} /></div>
-          <figcaption>Distance is measured from the same starting edge.</figcaption>
-        </figure>
-        <div className="interference-explanation" role="status"><strong>{advanced?'Short fragments travel farther':'Same starting position'}</strong>
-          <p>{advanced?'The matrix acts like a sieve. Longer fragments migrate more slowly under the same conditions.'
-            :'Bands at the starting edge have not separated yet.'}</p></div>
-      </div>
-    </section>
-  );
+    </div>)}
+  </div>;
 }
 
-function drawGel(context,width,height,view,setup) {
-  context.clearRect(0,0,width,height);
-  const scale=Math.min(width/160,height/135);
-  const cos=Math.cos(view.yaw),sin=Math.sin(view.yaw);
-  const project=([x,y,z])=>[width*.5+scale*(x*cos+z*sin),height*.52+scale*((z*cos-x*sin)*Math.sin(view.pitch)-y*Math.cos(view.pitch))];
-  function area(points,stroke,fill,weight=1) {
-    context.beginPath();
-    points.forEach((point,index)=>{
-      const [x,y]=project(point);
-      if(index===0)context.moveTo(x,y);
-      else context.lineTo(x,y);
-    });
-    context.closePath();
-    context.fillStyle=fill;
-    context.fill();
-    context.strokeStyle=stroke;
-    context.lineWidth=weight;
-    context.stroke();
-  }
-  function label(text,point,color='#e2efff') {
-    context.fillStyle=color;
-    context.font='600 12px system-ui';
-    context.textAlign='center';
-    context.fillText(text,...project(point));
-  }
-  area([[-54,-8,-41],[54,-8,-41],[54,-8,47],[-54,-8,47]],'#7c91ba','#2b3e63');
-  area([[-54,0,-41],[54,0,-41],[54,0,47],[-54,0,47]],'#9bafd0','#1b2e4d');
-  area([[-54,-8,47],[54,-8,47],[54,0,47],[-54,0,47]],'#7c91ba','#3c5480');
-  const lanes=[[0,1,2],GEL_MIXES[setup.mix]];
-  for(const [index,sizes] of lanes.entries()){
-    const x=index===0?-25:25;
-    const border=setup.selected===index?'#ffcf88':'#5e789d';
-    area([[x-14,1,-35],[x+14,1,-35],[x+14,1,42],[x-14,1,42]],border,'#18274460');
-    area([[x-11,1,-32],[x+11,1,-32],[x+11,1,-28],[x-11,1,-28]],'#8096b2','#384d65');
-    for(const size of sizes){
-      const z=-30+gelPosition(size,setup.progress)*66;
-      area([[x-10,2,z-1.3],[x+10,2,z-1.3],[x+10,2,z+1.3],[x-10,2,z+1.3]],'#8ee9fa','#7bd6eda0');
-    }
-    label(index===0?'Reference':'Sample',[x,2,-47],border);
-  }
+function GelVisual() {
+  return <GuidedLesson steps={GEL_GUIDE} renderFrame={({ index, progress }) => {
+    const setup = { ...GEL_START, progress: index === 0 ? 0 : index === 2 ? 1 : progress, selected: index === 2 ? 1 : -1 };
+    return <>
+      <GelDiagram setup={setup} />
+      <dl className="gauss-guide-values">
+        {GEL_SIZES.map((size, index) => <div key={size}><dt>{size} distance</dt>
+          <dd>{Math.round(gelPosition(index, setup.progress) * 100)}%</dd></div>)}
+      </dl>
+    </>;
+  }} note="Distances are relative to the shortest fragment’s final position. Band colors distinguish fragment sizes in this model." />;
 }
 
 function GelExperiment({setup,update}) {
@@ -7052,9 +6570,7 @@ function GelExperiment({setup,update}) {
         <p>Advance the migration slider to separate the bands. Switch sample mixtures and compare bands that stop at the same distance from the wells.</p></div>
       <div className="lens-grid">
         <div>
-          <OpticalScene initialView={GEL_CAMERA} alternateView={CIRCUIT_TOP} alternateLabel="Top view"
-            label="Rotatable teaching gel with a reference lane and a sample lane"
-            draw={(context,width,height,view)=>drawGel(context,width,height,view,setup)} />
+          <GelDiagram setup={setup} />
           <p className="lens-optics-note">This is a schematic of band positions. Distances and progress use relative, unitless values.</p>
         </div>
         <aside className="lens-controls" aria-label="Gel model controls">
@@ -7101,7 +6617,7 @@ function GelLab({lab}) {
       </section>}
       {section==='Visualize' && <GelVisual />}
       {section==='Experiment' && <GelExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -7115,27 +6631,33 @@ function probeSignal(sample,probe) {
   return sample!=='Blank' && sample===probe;
 }
 
+const BIOTECH_GUIDE = [
+  ['Proinsulin includes a connecting peptide', 'Proinsulin', 'Follow the coral C-peptide between the cyan A chain and the violet B chain.'],
+  ['Mature insulin retains the A and B chains', 'Mature insulin', 'Watch the C-peptide fade. The gold disulfide bridges continue to link the two chains.'],
+  ['A matching marker gives a signal', 'Matching marker', 'The two circles represent a compatible marker and probe. In this model their match gives a signal.'],
+  ['A different marker gives no match', 'Different marker', 'The circular probe approaches a diamond. This marker is different and the model gives no matching signal.'],
+];
+
 function BiotechVisual() {
-  const [precursor,setPrecursor]=useState(true);
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Compare proinsulin with the mature protein</h2>
-      <p>Two chains make up mature insulin. The precursor also contains a connecting peptide.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Insulin form">
-        <button type="button" aria-pressed={precursor} onClick={()=>setPrecursor(true)}>Proinsulin</button>
-        <button type="button" aria-pressed={!precursor} onClick={()=>setPrecursor(false)}>Mature insulin</button>
-      </div>
-      <div className="hydrogen-visual-grid">
-        <div className="galvanic-flow"><span>Chain A</span>{precursor && <i data-active="true">Connecting C-peptide</i>}<span>Chain B</span></div>
-        <div className="interference-explanation" role="status"><strong>{precursor?'C-peptide present':'C-peptide absent'}</strong>
-          <p>{precursor?'Proinsulin has an extra stretch connecting the A and B sequences.'
-            :'Mature insulin retains A and B. Disulfide bridges link the chains.'}</p></div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={BIOTECH_GUIDE} renderFrame={({ index, progress }) => {
+    const protein = index < 2;
+    const connector = index === 0 ? 1 : 1 - progress;
+    const setup = {
+      ...APPLICATION_START,
+      mode: protein ? 'protein' : 'marker',
+      sample: index === 3 ? 'Diamond' : 'Circle',
+    };
+    const view = protein ? { ...BIOTECH_CAMERA, yaw: BIOTECH_CAMERA.yaw + .45 * progress } : SIDE_CAMERA;
+    const readings = protein
+      ? [['Protein', index === 0 ? 'Proinsulin' : 'Mature insulin'], ['C-peptide', index === 0 ? 'Present' : connector ? 'Fading out' : 'Absent']]
+      : [['Sample marker', setup.sample], ['Probe', setup.probe], ['Model signal', progress < 1 ? 'Comparing' : index === 2 ? 'Match' : 'No match']];
+    return <GuidedScene label={protein ? 'Insulin chains and the connecting C-peptide' : 'A probe approaches a hypothetical marker'}
+      draw={(context, width, height) => drawBiotechApplication(context, width, height, view, setup, { connector, approach: progress })}
+      readings={readings} />;
+  }} note="The protein chains are schematic. The marker illustration uses imaginary shapes." />;
 }
 
-function drawBiotechApplication(context,width,height,view,setup) {
+function drawBiotechApplication(context,width,height,view,setup,{ connector = Number(setup.precursor), approach = null } = {}) {
   context.clearRect(0,0,width,height);
   const scale=Math.min(width/167,height/103);
   const cos=Math.cos(view.yaw),sin=Math.sin(view.yaw);
@@ -7169,9 +6691,11 @@ function drawBiotechApplication(context,width,height,view,setup) {
     trace(chainB,'#c5aeff',3.3);
     for(const index of [12,30])trace([chainA[index],chainB[index]],'#ffcf88',2.4);
     trace([chainA[4],[-27,22,4],chainA[16]],'#ffcf88',1.6);
-    if(setup.precursor){
+    if(connector > 0){
+      context.globalAlpha = connector;
       trace([chainB[40],[52,-13,10],[59,0,14],[52,20,10],chainA[40]],'#f4a9a0',2.5);
       label('C-peptide',[57,25,9],'#ffc2bb');
+      context.globalAlpha = 1;
     }
     label('A chain',[-44,27,1],'#8ee9fa');
     label('B chain',[-44,-25,2],'#c5aeff');
@@ -7185,7 +6709,8 @@ function drawBiotechApplication(context,width,height,view,setup) {
     trace([[x-16,-13,-11],[x+16,-13,-11],[x+16,-13,11],[x-16,-13,11]],'#7898ba',1.2,'#3e5777');
   }
   for(const [x,value,color] of [[-35,setup.sample,'#ffcf88'],[35,setup.probe,'#8ee9fa']]){
-    const [px,py]=project([x,0,0]);
+    const position = x > 0 ? x - 44 * (approach ?? 0) : x;
+    const [px,py]=project([position,0,0]);
     context.beginPath();
     if(value==='Circle')context.arc(px,py,10,0,2*Math.PI);
     if(value==='Diamond'){
@@ -7194,7 +6719,11 @@ function drawBiotechApplication(context,width,height,view,setup) {
     context.fillStyle=color;
     context.fill();
   }
-  label(match?'Matching signal':'No matching signal',[0,24,0],match?'#aaf5b8':'#d6e4f4');
+  if (approach === null || approach > .8) {
+    context.globalAlpha = approach === null ? 1 : Math.min(1, (approach - .8) * 5);
+    label(match?'Matching signal':'No matching signal',[0,24,0],match?'#aaf5b8':'#d6e4f4');
+    context.globalAlpha = 1;
+  }
 }
 
 function BiotechExperiment({setup,update}) {
@@ -7259,7 +6788,7 @@ function BiotechApplicationLab({lab}) {
       </section>}
       {section==='Visualize' && <BiotechVisual />}
       {section==='Experiment' && <BiotechExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -7278,29 +6807,23 @@ function sharedResource(stock) {
   return {alone:Math.min(6,stock),together:Math.min(6,stock/2)};
 }
 
+const INTERACTION_GUIDE = POPULATION_PAIRS.map(({ name, note }) => [
+  name === 'Mutualism' ? 'Both partners benefit' : name === 'Competition' ? 'Both competitors get a smaller share' : 'The predator gains food',
+  name,
+  note,
+]);
+
 function InteractionVisual() {
-  const [kind,setKind]=useState(0);
-  const pair=POPULATION_PAIRS[kind];
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Describe the effect on both species</h2>
-      <p>Compare benefits and costs from the point of view of each participant.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Population interaction examples">
-        {POPULATION_PAIRS.map(({name},index)=><button key={name} type="button" aria-pressed={kind===index}
-          onClick={()=>setKind(index)}>{name}</button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <div className="inheritance-outcomes">
-          {[pair.a,pair.b].map((name,index)=><div key={name} data-dwarf={pair.effect[index]==='Cost'}>
-            <strong>{pair.effect[index]==='Cost'?'−':'+'}</strong><span>{name}</span><span>{pair.effect[index]}</span></div>)}
-        </div>
-        <div className="interference-explanation" role="status"><strong>{pair.name}</strong><p>{pair.note}</p></div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={INTERACTION_GUIDE} renderFrame={({ index, progress }) => {
+    const pair = POPULATION_PAIRS[index];
+    const setup = { kind: index, stock: 8, run: true };
+    return <GuidedScene label={pair.name + ' between ' + pair.a + ' and ' + pair.b}
+      draw={(context, width, height) => drawInteractions(context, width, height, INTERACTIONS_CAMERA, setup, progress)}
+      readings={[[pair.a, pair.effect[0]], [pair.b, pair.effect[1]], ...(index === 1 ? [['Seeds per species', '6 alone → 4 together']] : [])]} />;
+  }} note="The markers represent participants and resources. Follow the gold markers to see where each resource goes." />;
 }
 
-function drawInteractions(context,width,height,view,setup) {
+function drawInteractions(context,width,height,view,setup,progress = Number(setup.run)) {
   context.clearRect(0,0,width,height);
   const scale=Math.min(width/164,height/110);
   const cos=Math.cos(view.yaw),sin=Math.sin(view.yaw);
@@ -7333,16 +6856,18 @@ function drawInteractions(context,width,height,view,setup) {
     const {together}=sharedResource(setup.stock);
     for(let index=0;index<setup.stock;index++){
       const served=setup.run && index<together*2;
-      const x=served?(index%2===0?-42:42):0;
+      const x = served ? (index % 2 === 0 ? -42 : 42) * progress : 0;
       mark([x+(index%4-1.5)*4,-8,11+Math.floor(index/4)*3],3.1,'#ffcf88');
     }
     label('Shared seed tokens',[0,12,0],'#ffcf88');
   }else if(setup.run){
     const arrows=setup.kind===0?[[-18,18,4],[18,-18,-4]]:[[18,-18,0]];
     for(const [from,to,z] of arrows){
-      line([[from,1,z],[to,1,z]],'#ffcf88',2.3);
-      const tip=to-Math.sign(to-from)*5;
-      line([[tip,4,z],[to,1,z],[tip,-2,z]],'#ffcf88',1.6);
+      line([[from,1,z],[to,1,z]],'#ffcf8880',2.3);
+      const marker = from + (to - from) * progress;
+      const tip = marker - Math.sign(to - from) * 5;
+      mark([marker,1,z],'#ffcf88',4.5);
+      line([[tip,4,z],[marker,1,z],[tip,-2,z]],'#fff0b3',1.6);
     }
   }
 }
@@ -7405,14 +6930,13 @@ function InteractionLab({lab}) {
       </section>}
       {section==='Visualize' && <InteractionVisual />}
       {section==='Experiment' && <InteractionExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
 
 
 const TROPHIC_LAB='class-12-lebo1-energy-through-trophic-levels';
-const TROPHIC_CAMERA={yaw:-.48,pitch:.38};
 const TROPHIC_START={initial:1000,efficiency:10,level:2};
 const TROPHIC_NAMES=['Producers','Primary consumers','Secondary consumers','Tertiary consumers','Quaternary consumers'];
 const TROPHIC_COLORS=['#8bdcb0','#8ad8f7','#b7b0f6','#e2b0d9','#ffd095'];
@@ -7421,68 +6945,59 @@ function trophicEnergy(initial,efficiency,transfers) {
   return initial*(efficiency/100)**transfers;
 }
 
-function TrophicVisual() {
-  const [transfers,setTransfers]=useState(1);
-  const first=trophicEnergy(1000,10,transfers-1);
-  const next=trophicEnergy(1000,10,transfers);
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Ten per cent applies to each step</h2>
-      <p>Follow one transfer at a time. Each step starts with the energy available at the level immediately below it.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Transfer example">
-        {[1,2,3].map(step=><button key={step} type="button" aria-pressed={transfers===step} onClick={()=>setTransfers(step)}>
-          Transfer {step}
-        </button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <figure className="kinetics-particles trophic-dots"><div aria-hidden="true">
-          {Array.from({length:10},(_,index)=><i key={index} data-reactant={index===0} />)}
-        </div><figcaption>Gold = transferred onward. Blue = stays outside the next trophic level.</figcaption></figure>
-        <div className="interference-explanation" role="status">
-          <strong>{first.toFixed(0)} → {next.toFixed(0)} energy units</strong>
-          <p>Only one tenth of the energy at {TROPHIC_NAMES[transfers-1].toLowerCase()} is available to {TROPHIC_NAMES[transfers].toLowerCase()} in this example.</p>
-        </div>
-      </div>
-    </section>
-  );
+const TROPHIC_GUIDE = [
+  ['Producers to primary consumers', 'First transfer', 'Start with 1,000 units at the producers. At 10% efficiency, 100 units reach the primary consumers.'],
+  ['Primary to secondary consumers', 'Second transfer', 'The next group receives one tenth of 100 units, leaving 10 units for secondary consumers.'],
+  ['Secondary to tertiary consumers', 'Third transfer', 'The third transfer starts with 10 units. Only one unit reaches the tertiary consumers.'],
+];
+
+function drawEnergyPyramid(context, width, height, setup, transfer = null) {
+  context.clearRect(0, 0, width, height);
+  const gap = height * .155;
+  const center = width / 2;
+  const levelY = level => height * .81 - gap * level;
+  TROPHIC_COLORS.forEach((color, level) => {
+    const fraction = trophicEnergy(1, setup.efficiency, level);
+    const bar = width * (.23 + .49 * fraction ** .4);
+    const y = levelY(level);
+    context.beginPath();
+    context.roundRect(center - bar / 2, y - 15, bar, 30, 8);
+    context.fillStyle = color + '44';
+    context.strokeStyle = level === setup.level ? '#fff0ca' : color;
+    context.lineWidth = level === setup.level ? 2.5 : 1;
+    context.fill();
+    context.stroke();
+    context.fillStyle = '#fff';
+    context.font = '600 14px system-ui';
+    context.textAlign = 'center';
+    context.fillText(TROPHIC_NAMES[level], center, y + 5);
+  });
+
+  if (transfer) {
+    const { from, progress } = transfer;
+    for (let dot = 0; dot < 10; dot++) {
+      const advances = dot === 0;
+      const x = center + (dot - 4.5) * 12 + (advances ? 54 * progress : (dot - 4) * 10 * progress);
+      const y = levelY(from) - 22 - (advances ? gap * progress : 0);
+      context.beginPath();
+      context.arc(x, y, advances ? 5 : 3.5, 0, Math.PI * 2);
+      context.fillStyle = advances ? '#ffe179' : '#9bdcfb';
+      context.globalAlpha = advances ? 1 : 1 - .8 * progress;
+      context.fill();
+    }
+    context.globalAlpha = 1;
+  }
 }
 
-function drawTrophicPyramid(context,width,height,view,setup) {
-  context.clearRect(0,0,width,height);
-  const scale=Math.min(width/170,height/104);
-  const cos=Math.cos(view.yaw),sin=Math.sin(view.yaw);
-  const project=([x,y,z])=>[width*.5+scale*(x*cos+z*sin),height*.5+scale*((z*cos-x*sin)*Math.sin(view.pitch)-y*Math.cos(view.pitch))];
-  function face(points,stroke,fill) {
-    context.beginPath();
-    points.forEach((point,index)=>{
-      const [x,y]=project(point);
-      if(index===0)context.moveTo(x,y);
-      else context.lineTo(x,y);
-    });
-    context.closePath();
-    context.fillStyle=fill;
-    context.fill();
-    context.strokeStyle=stroke;
-    context.lineWidth=1.4;
-    context.stroke();
-  }
-  for(let level=0;level<TROPHIC_NAMES.length;level++) {
-    const base=-34+level*14;
-    const top=base+9;
-    const fraction=trophicEnergy(1,setup.efficiency,level);
-    const size=8+45*fraction**.32;
-    const span=size*.50;
-    const color=TROPHIC_COLORS[level];
-    const edge=level===setup.level?'#fff0ca':color;
-    face([[-size,base,span],[-size,top,span],[size,top,span],[size,base,span]],edge,color+'63');
-    face([[-size,top,-span],[-size,top,span],[size,top,span],[size,top,-span]],edge,color+'9c');
-    const x=sin<0?size:-size;
-    face([[x,base,-span],[x,top,-span],[x,top,span],[x,base,span]],edge,color+'46');
-    context.fillStyle='#e7f1ff';
-    context.textAlign='left';
-    context.font='600 11px system-ui';
-    context.fillText(level===0?'1 · Producers':`${level+1} · Consumers`,...project([size+5,base+4,span]));
-  }
+function TrophicVisual() {
+  return <GuidedLesson steps={TROPHIC_GUIDE} renderFrame={({ index, progress }) => {
+    const from = Math.round(trophicEnergy(1000, 10, index));
+    const next = Math.round(trophicEnergy(1000, 10, index + 1));
+    return <GuidedScene label="Energy pyramid with one of ten energy tokens moving to the next level"
+      draw={(context, width, height) => drawEnergyPyramid(context, width, height,
+        { ...TROPHIC_START, level: index + 1 }, { from: index, progress })}
+      readings={[[TROPHIC_NAMES[index], from + ' units'], [TROPHIC_NAMES[index + 1], next + (next === 1 ? ' unit' : ' units')], ['Transfer efficiency', '10%']]} />;
+  }} note="One gold token moves up while nine blue tokens fade. Each new row of tokens represents the energy available at that step." />;
 }
 
 function TrophicExperiment({setup,update}) {
@@ -7493,9 +7008,8 @@ function TrophicExperiment({setup,update}) {
         <p>Start at 10%. Compare the first and third transfers. Increase the efficiency and check how the energy at the top changes.</p></div>
       <div className="lens-grid">
         <div>
-          <OpticalScene initialView={TROPHIC_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-            label="Rotatable five-level energy pyramid"
-            draw={(context,width,height,view)=>drawTrophicPyramid(context,width,height,view,setup)} />
+          <GuidedScene label="Five-level energy pyramid"
+            draw={(context,width,height)=>drawEnergyPyramid(context,width,height,setup)} readings={[]} />
           <p className="lens-optics-note">Tier widths use a compressed scale. The table gives the actual model values in energy units.</p>
           <div className="photo-table"><table><caption>Energy at each level</caption>
             <thead><tr><th scope="col">Trophic level</th><th scope="col">Available energy</th><th scope="col">Energy not transferred from below</th></tr></thead>
@@ -7543,14 +7057,13 @@ function TrophicLab({lab}) {
       </section>}
       {section==='Visualize' && <TrophicVisual />}
       {section==='Experiment' && <TrophicExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
 
 
 const CONSERVATION_LAB='class-12-lebo1-conservation-strategies';
-const CONSERVATION_CAMERA={yaw:-.38,pitch:.57};
 const LANDSCAPE_PATCHES=[
   {name:'North woodland',initial:3,x:-39,z:-14},
   {name:'Stream edge',initial:2,x:0,z:13},
@@ -7563,111 +7076,134 @@ function conservationResult({groups,bank,disturbed}) {
   return {counts,total:counts.reduce((sum,count)=>sum+count,0),banked:bank};
 }
 
+const CONSERVATION_BRIEFING = [
+  ['Scout the river reserve', 'Scout the reserve', 'Follow the river through the woodland, stream edge and meadow. The bright plants are nine individuals of the same fictional species.'],
+  ['Mark out a protected meadow', 'Protect the meadow', 'The gold boundary marks the area the rangers manage in place. Protecting a species in its natural habitat is in situ conservation.'],
+  ['Send a sample to the seed bank', 'Bank the seeds', 'Follow the seed markers along the reserve. The seed bank preserves a backup outside the natural habitat, an example of ex situ conservation.'],
+  ['Return after a dry season', 'Survey survivors', 'Watch the meadow dry and some plants wilt. Survey the survivors in the reserve and check that the seed bank still has its backup.'],
+];
+
 function ConservationVisual() {
-  const [inSitu,setInSitu]=useState(true);
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Where is biodiversity being protected?</h2>
-      <p>Compare keeping plants in their native habitat with keeping a seed collection elsewhere.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Conservation approach">
-        <button type="button" aria-pressed={inSitu} onClick={()=>setInSitu(true)}>In situ</button>
-        <button type="button" aria-pressed={!inSitu} onClick={()=>setInSitu(false)}>Ex situ</button>
-      </div>
-      <div className="hydrogen-visual-grid">
-        <div className="galvanic-flow"><span data-active={inSitu}>Native habitat · plant population and its ecosystem</span>
-          <span data-active={!inSitu}>Off-site seed bank · stored seeds</span></div>
-        <div className="interference-explanation" role="status"><strong>{inSitu?'Protect the habitat':'Preserve material outside the habitat'}</strong>
-          <p>{inSitu?'In situ conservation protects species in the places they naturally live.'
-            :'A seed bank preserves plant material elsewhere. Retaining seeds can support later recovery where suitable habitat is available.'}</p></div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={CONSERVATION_BRIEFING} renderFrame={({ index, progress: frameProgress, time }) => {
+    const progress = frameProgress > .999 ? 1 : frameProgress;
+    const groups = [false, false, index > 1 || (index === 1 && progress >= .35)];
+    const bank = index >= 2;
+    const setup = { groups, bank, disturbed: false };
+    const outcome = index === 3 ? testConservationPlan(groups, bank, 'drought') : conservationResult(setup);
+    const storage = index === 2 ? progress : Number(index === 3);
+    return <GuidedScene label="Illustrated reserve map with a river, woodland, meadow and seed bank"
+      draw={(context, width, height) => drawReserve(context, width, height, setup, outcome,
+        { time, storage, event: outcome.event, disturbance: index === 3 ? progress : 0 })}
+      readings={[
+        ['Meadow', groups[2] ? 'Protected' : 'Unprotected'],
+        ['Seed bank', !bank ? 'Empty' : storage < 1 ? 'Sample in transit' : 'Backup stored'],
+        ['Living plants', index === 3 && progress < 1 ? 'Survey underway' : outcome.total + ' of 9'],
+      ]} />;
+  }} note="The reserve and plant population are fictional. In Experiment, test a different plan against a dry season or a river flood." />;
 }
 
-function drawConservation(context,width,height,view,setup,result) {
-  context.clearRect(0,0,width,height);
-  const scale=Math.min(width/164,height/122);
-  const cos=Math.cos(view.yaw),sin=Math.sin(view.yaw);
-  const project=([x,y,z])=>[width*.5+scale*(x*cos+z*sin),height*.52+scale*((z*cos-x*sin)*Math.sin(view.pitch)-y*Math.cos(view.pitch))];
-  function shape(points,stroke,fill,weight=1) {
-    context.beginPath();
-    points.forEach((point,index)=>{
-      const [x,y]=project(point);
-      if(index===0)context.moveTo(x,y);
-      else context.lineTo(x,y);
-    });
-    context.closePath();
-    context.fillStyle=fill;
-    context.fill();
-    context.strokeStyle=stroke;
-    context.lineWidth=weight;
-    context.stroke();
-  }
-  function label(text,point,color) {
-    context.fillStyle=color;
-    context.font='600 12px system-ui';
-    context.textAlign='center';
-    context.fillText(text,...project(point));
-  }
-  const square=(x,y,z,half)=>[[x-half,y,z-half],[x+half,y,z-half],[x+half,y,z+half],[x-half,y,z+half]];
-  for(const [index,{name,x,z}] of LANDSCAPE_PATCHES.entries()){
-    const intact=result.counts[index]>0;
-    const edge=setup.groups[index]?'#ffcf88':'#80a496';
-    shape(square(x,-15,z,17),edge,intact?'#36594d':'#65525d',setup.groups[index]?2.4:1);
-    for(let tree=0;tree<result.counts[index];tree++){
-      const dx=x+(tree%2===0?-5:5),dz=z+(tree<2?-6:6);
-      shape([[dx-4,-13,dz],[dx,1,dz],[dx+4,-13,dz]],'#a5e4a2','#79ac78');
+const CONSERVATION_BUDGET = 5;
+const PATCH_COSTS = [3, 2, 3];
+const BANK_COST = 2;
+const CONSERVATION_EVENTS = {
+  drought: { name: 'Dry season', losses: [1, 1, 3] },
+  flood: { name: 'River flood', losses: [1, 2, 1] },
+};
+
+function testConservationPlan(groups, bank, event) {
+  const counts = LANDSCAPE_PATCHES.map(({ initial }, index) =>
+    initial - Math.max(0, CONSERVATION_EVENTS[event].losses[index] - (groups[index] ? 2 : 0)));
+  return { counts, total: counts.reduce((sum, count) => sum + count, 0), banked: bank, event };
+}
+
+function ConservationExperiment() {
+  const [groups, setGroups] = useState(CONSERVATION_START.groups);
+  const [bank, setBank] = useState(false);
+  const [event, setEvent] = useState('drought');
+  const [result, setResult] = useState(null);
+  const [previous, setPrevious] = useState(null);
+  const [progress, setProgress] = useState(1);
+  const [running, setRunning] = useState(false);
+  const credits = CONSERVATION_BUDGET - PATCH_COSTS.reduce((sum, cost, index) => sum + (groups[index] ? cost : 0), 0)
+    - (bank ? BANK_COST : 0);
+  const setup = { groups, bank, disturbed: false };
+  const landscape = result || conservationResult(setup);
+
+  useEffect(() => {
+    if (!running) return;
+    let frame;
+    let startTime;
+    function advance(now) {
+      startTime ??= now;
+      const elapsed = Math.min(1, (now - startTime) / 1450);
+      setProgress(elapsed);
+      if (elapsed < 1) frame = requestAnimationFrame(advance);
+      else setRunning(false);
     }
-    label(name,[x,8,z],intact?'#d8f6d9':'#f4c5bc');
-  }
-  shape(square(0,-13,-39,13),'#97bbde','#365174');
-  label(setup.bank?'Seed bank · stored':'Seed bank · empty',[0,5,-39],'#cde4ff');
-  if(setup.bank)for(const x of [-6,0,6]){
-    context.beginPath();context.arc(...project([x,-10,-39]),2.7,0,2*Math.PI);
-    context.fillStyle='#ffd58e';context.fill();
-  }
-}
+    frame = requestAnimationFrame(advance);
+    return () => cancelAnimationFrame(frame);
+  }, [running]);
 
-function ConservationExperiment({setup,update}) {
-  const result=conservationResult(setup);
-  return (
-    <section className="lens-workspace" aria-label="Experiment">
-      <div className="lens-inquiry"><h2>Compare habitat protection and seed storage</h2>
-        <p>Protect a patch and collect seeds. Apply the same model disturbance to the landscape, then check which plants remain in place and whether seeds are still stored.</p></div>
-      <div className="lens-grid">
-        <div>
-          <OpticalScene initialView={CONSERVATION_CAMERA} alternateView={CIRCUIT_TOP} alternateLabel="Top view"
-            label={`Rotatable landscape model with ${result.total} plants remaining across three patches`}
-            draw={(context,width,height,view)=>drawConservation(context,width,height,view,setup,result)} />
-          <p className="lens-optics-note">Gold borders mark protected patches. Trees represent individuals of one imaginary plant species.</p>
-        </div>
-        <aside className="lens-controls" aria-label="Conservation scenario controls">
-          <div className="lens-controls-header"><h2>Landscape controls</h2><button type="button" onClick={()=>update(CONSERVATION_START)}>Reset</button></div>
-          {LANDSCAPE_PATCHES.map(({name},index)=><label className="binding-toggle" key={name}>
-            <input type="checkbox" checked={setup.groups[index]} onChange={event=>{
-              const enabled=event.target.checked;update(state=>({...state,groups:state.groups.map((value,slot)=>slot===index?enabled:value),disturbed:false}));
-            }} /> Protect {name.toLowerCase()}
-          </label>)}
-          <label className="binding-toggle"><input type="checkbox" checked={setup.bank} onChange={event=>{
-            const bank=event.target.checked;update(state=>({...state,bank,disturbed:false}));
-          }} /> Store a seed collection off-site</label>
-          <div className="lens-actions photo-motion"><button type="button" onClick={()=>update(state=>({...state,disturbed:!state.disturbed}))}>
-            {setup.disturbed?'Reset disturbance':'Apply habitat loss'}</button></div>
-        </aside>
+  function edit(change) {
+    if (result) setPrevious(result);
+    setResult(null);
+    setProgress(1);
+    change();
+  }
+
+  function run() {
+    const animate = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (result) setPrevious(result);
+    setResult(testConservationPlan(groups, bank, event));
+    setProgress(animate ? 0 : 1);
+    setRunning(animate);
+  }
+
+  return <section className="lens-workspace" aria-label="Experiment">
+    <div className="lens-inquiry"><h2>Can you keep six plants alive and store a seed backup?</h2>
+      <p>You have five credits. Protect habitats or bank meadow seeds, then test your plan against a dry season or a flood.</p></div>
+    <div className="lens-grid">
+      <div>
+        <GuidedScene label="Map of woodland, stream edge, meadow, and an off-site seed bank"
+          draw={(context, width, height) => drawReserve(context, width, height, setup, landscape,
+            { disturbance: progress, storage: result ? Math.min(1, progress * 2) : 0, event: result?.event, time: progress * 2 })}
+          readings={LANDSCAPE_PATCHES.map(({ name, initial }, index) => [name, running ? 'Assessing…' : landscape.counts[index] + ' of ' + initial])} />
+        <p className="lens-optics-note">Gold outlines mark protected habitat. Look for the lit door when seeds are stored.</p>
       </div>
-      <dl className="lens-readouts">
-        <div><dt>Plants remaining in habitat</dt><dd>{result.total} of 9</dd></div>
-        <div><dt>Off-site seed collection</dt><dd>{result.banked?'Stored':'None'}</dd></div>
-        <div><dt>Landscape state</dt><dd>{setup.disturbed?'After model habitat loss':'Before habitat loss'}</dd></div>
-      </dl>
-      <p className="lens-optics-note">The scenario removes plants in unprotected patches. This rule illustrates the difference between conservation approaches and is not a real forecast.</p>
-    </section>
-  );
+      <aside className="lens-controls" aria-label="Conservation plan">
+        <div className="lens-controls-header"><h2>{credits} of {CONSERVATION_BUDGET} credits left</h2>
+          <button type="button" disabled={running} onClick={() => {
+            setGroups(CONSERVATION_START.groups); setBank(false); setEvent('drought');
+            setResult(null); setPrevious(null); setProgress(1);
+          }}>Reset</button>
+        </div>
+        <label className="conservation-event">Disturbance
+          <select value={event} disabled={running} onChange={e => edit(() => setEvent(e.target.value))}>
+            {Object.entries(CONSERVATION_EVENTS).map(([id, option]) => <option value={id} key={id}>{option.name}</option>)}
+          </select>
+        </label>
+        <p className="lens-optics-note">{event === 'drought' ? 'The meadow is most exposed to drought.' : 'The stream edge is most exposed to flooding.'}</p>
+        {LANDSCAPE_PATCHES.map(({name},index) => <label className="binding-toggle" key={name}>
+          <input type="checkbox" checked={groups[index]} disabled={running || (!groups[index] && credits < PATCH_COSTS[index])}
+            onChange={e => { const checked = e.target.checked; edit(() => setGroups(values => values.map((value, slot) => slot === index ? checked : value))); }} />
+          Protect {name.toLowerCase()} · {PATCH_COSTS[index]} credits
+        </label>)}
+        <label className="binding-toggle"><input type="checkbox" checked={bank} disabled={running || (!bank && credits < BANK_COST)}
+          onChange={e => { const checked = e.target.checked; edit(() => setBank(checked)); }} /> Bank meadow seeds · {BANK_COST} credits</label>
+        <div className="lens-actions photo-motion"><button type="button" disabled={running} onClick={run}>Test this plan</button></div>
+      </aside>
+    </div>
+    <div className="lens-inquiry" role="status">
+      <h3>{running ? 'The disturbance is unfolding…' : result ? (result.total >= 6 && result.banked ? 'Both conservation goals met' : 'Try another allocation') : 'Ready to test a plan'}</h3>
+      {result && !running && <p>{result.total} of 9 plants survived in habitat. {result.banked ? 'Meadow seeds were saved off-site.' : 'No seed backup was stored.'}</p>}
+      {previous && <p>Previous test · {CONSERVATION_EVENTS[previous.event].name} · {previous.total} of 9 plants survived · {previous.banked ? 'Seeds banked' : 'No seeds banked'}</p>}
+    </div>
+    <p className="lens-optics-note">In this model, habitat protection prevents up to two plant losses per patch. Banking seeds preserves an off-site backup. The outcomes are illustrative.</p>
+  </section>;
 }
 
 function ConservationLab({lab}) {
   const [section,setSection]=useState('Visualize');
-  const [setup,update]=useState(CONSERVATION_START);
   return (
     <article className="lens-lab">
       <header className="lab-heading"><div>
@@ -7687,8 +7223,8 @@ function ConservationLab({lab}) {
         <a href={lab.source} target="_blank" rel="noreferrer">NCERT Biology · Biodiversity and Conservation ↗</a>
       </section>}
       {section==='Visualize' && <ConservationVisual />}
-      {section==='Experiment' && <ConservationExperiment setup={setup} update={update} />}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Experiment' && <ConservationExperiment />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
@@ -7711,14 +7247,13 @@ function TopicLabShell({lab,category,title,intro,summary,visual,experiment}) {
       </section>}
       {section==='Visualize' && visual}
       {section==='Experiment' && experiment}
-      {section==='Practice' && <PracticePlaceholder />}
+      {section==='Practice' && <AiPracticePanel />}
     </article>
   );
 }
 
 const EQUIVALENCE_LAB='class-12-lemh1-equivalence-relations';
 const RELATION_AXES=[1,2,3,4];
-const RELATION_CAMERA={yaw:-.35,pitch:.58};
 
 function relationMask(predicate) {
   return RELATION_AXES.reduce((mask,a,i)=>RELATION_AXES.reduce((state,b,j)=>
@@ -7747,54 +7282,34 @@ const RELATION_CASES=[
   {label:'Transitive',links:'a → b → c implies a → c',note:'Whenever two arrows join into a chain, the direct link from start to end must also be present.'},
 ];
 
-function RelationVisual() {
-  const [index,setIndex]=useState(0);
-  const sample=RELATION_CASES[index];
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Three tests define an equivalence relation</h2>
-      <p>Pick a property and see which links it requires.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Relation property">
-        {RELATION_CASES.map(({label},slot)=><button type="button" key={label} aria-pressed={slot===index}
-          onClick={()=>setIndex(slot)}>{label}</button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <div className="galvanic-flow"><strong className="functional-formula">{sample.links}</strong></div>
-        <div className="interference-explanation" role="status"><p>{sample.note}</p></div>
-      </div>
-    </section>
-  );
-}
+const RELATION_GUIDE_PAIRS = [
+  [[1, 1], [2, 2], [3, 3], [4, 4]],
+  [[1, 3], [3, 1]],
+  [[1, 2], [2, 3], [1, 3]],
+];
+const RELATION_GUIDE = RELATION_CASES.map(({ label, links, note }) => [links, label, note]);
 
-function drawRelationGrid(context,width,height,view,mask) {
-  context.clearRect(0,0,width,height);
-  const scale=Math.min(width/155,height/115);
-  const cos=Math.cos(view.yaw),sin=Math.sin(view.yaw);
-  const project=([x,y,z])=>[width*.5+scale*(x*cos+z*sin),height*.53+scale*((z*cos-x*sin)*Math.sin(view.pitch)-y*Math.cos(view.pitch))];
-  function face(points,stroke,fill) {
-    context.beginPath();
-    points.forEach((point,index)=>{
-      const [x,y]=project(point);
-      if(index===0)context.moveTo(x,y);else context.lineTo(x,y);
-    });
-    context.closePath();context.fillStyle=fill;context.fill();context.strokeStyle=stroke;context.stroke();
-  }
-  function label(value,point,color='#dcefff') {
-    context.fillStyle=color;context.font='700 12px system-ui';context.textAlign='center';context.fillText(String(value),...project(point));
-  }
-  for(const a of RELATION_AXES)for(const b of RELATION_AXES){
-    const x=(b-2.5)*23,z=(a-2.5)*20;
-    const active=relationContains(mask,a,b);
-    const top=active?4:-9;
-    const stroke=a===b?'#ffd194':'#7299bc';
-    face([[x-9,-9,z+8],[x-9,top,z+8],[x+9,top,z+8],[x+9,-9,z+8]],stroke,'#39586c');
-    face([[x-9,top,z-8],[x+9,top,z-8],[x+9,top,z+8],[x-9,top,z+8]],stroke,active?'#367b89':'#1b2f47');
-    if(active)label('●',[x,top+2,z],'#b9f3d0');
-  }
-  RELATION_AXES.forEach(value=>{
-    label(value,[(value-2.5)*23,-5,-49]);
-    label(value,[-52,-5,(value-2.5)*20]);
-  });
+function RelationVisual() {
+  return <GuidedLesson steps={RELATION_GUIDE} renderFrame={({ index, progress }) => {
+    const pairs = RELATION_GUIDE_PAIRS[index];
+    const revealed = Math.min(pairs.length, 1 + (pairs.length - 1) * progress);
+    return <>
+      <div className="relation-guide-grid" role="img" aria-label="Ordered-pair matrix. Rows are starting elements and columns are ending elements.">
+        <span aria-hidden="true">a ↘ b</span>
+        {RELATION_AXES.map(b => <strong key={b}>{b}</strong>)}
+        {RELATION_AXES.flatMap(a => [<strong key={a}>{a}</strong>, ...RELATION_AXES.map(b => {
+          const slot = pairs.findIndex(([row, column]) => a === row && b === column);
+          const strength = slot < 0 ? 0 : Math.max(0, Math.min(1, revealed - slot));
+          return <span key={a + '-' + b} className="relation-guide-cell" data-diagonal={a === b}>
+            <i style={{ opacity: strength, transform: 'scale(' + (.55 + .45 * strength) + ')' }}>{slot + 1}</i>
+          </span>;
+        })])}
+      </div>
+      <dl className="gauss-guide-values">
+        <div><dt>Example pairs</dt><dd>{pairs.slice(0, Math.ceil(revealed)).map(pair => '(' + pair.join(', ') + ')').join(' · ')}</dd></div>
+      </dl>
+    </>;
+  }} note="Read a pair as (row, column). The examples for symmetry and transitivity highlight one case of each rule." />;
 }
 
 function RelationExperiment({mask,setMask}) {
@@ -7809,14 +7324,10 @@ function RelationExperiment({mask,setMask}) {
     <section className="lens-workspace" aria-label="Experiment">
       <div className="lens-inquiry"><h2>Build or break an equivalence relation</h2>
         <p>Load the same-parity relation. Remove a pair and inspect the counterexample. Add it back to restore the property.</p></div>
-      <div className="lens-grid">
-        <div>
-          <OpticalScene initialView={RELATION_CAMERA} alternateView={CIRCUIT_TOP} alternateLabel="Top view" label="Rotatable relation matrix on the set 1, 2, 3, 4"
-            draw={(context,width,height,view)=>drawRelationGrid(context,width,height,view,mask)} />
-          <p className="lens-optics-note">Raised tiles are pairs in the relation. Gold outlines its diagonal.</p>
-        </div>
+      <div>
         <aside className="lens-controls" aria-label="Edit the relation">
           <div className="lens-controls-header"><h2>Toggle ordered pairs</h2></div>
+          <p className="lens-optics-note">Rows are starting elements. Columns are ending elements.</p>
           <div className="relation-buttons">
             <span /><span>1</span><span>2</span><span>3</span><span>4</span>
             {RELATION_AXES.flatMap(a=>[<span key={`row-${a}`}>{a}</span>,...RELATION_AXES.map(b=>
@@ -7851,7 +7362,6 @@ function RelationLab({lab}) {
 
 
 const MAPPING_LAB='class-12-lemh1-one-to-one-and-onto-mappings';
-const MAPPING_CAMERA={yaw:-.37,pitch:.51};
 const MAPPING_LABELS=['a','b','c','d'];
 const MAPPING_START={arrows:[0,1,2],targets:3};
 
@@ -7860,63 +7370,73 @@ function mappingProperties(arrows,targets) {
   return {hits,oneToOne:hits.every(count=>count<=1),onto:hits.every(count=>count>=1)};
 }
 
+const MAPPING_CASES = [
+  { arrows: [0, 1], targets: 3 },
+  { arrows: [0, 1, 0], targets: 2 },
+  { arrows: [0, 1], targets: 2 },
+  { arrows: [0, 0], targets: 2 },
+];
+const MAPPING_GUIDE = [
+  ['Distinct outputs, with an unused target', 'One-to-one only', 'Watch the arrows arrive at different targets. Target c receives no arrow, so the mapping is one-to-one only.'],
+  ['Every target is reached, with a collision', 'Onto only', 'Every target receives an arrow. Inputs 1 and 3 share a, so the mapping is onto only.'],
+  ['Each target receives exactly one arrow', 'Both', 'All targets are reached exactly once. This mapping is both one-to-one and onto, so it is a bijection.'],
+  ['A collision and an empty target', 'Neither', 'Both arrows arrive at a. Target b is empty, so the mapping fails both tests.'],
+];
+
 function MappingVisual() {
-  const [caseIndex,setCase]=useState(0);
-  const samples=[
-    {name:'One-to-one only',arrows:[0,1],targets:3},
-    {name:'Onto only',arrows:[0,1,0],targets:2},
-    {name:'Both',arrows:[0,1],targets:2},
-    {name:'Neither',arrows:[0,0],targets:2},
-  ];
-  const sample=samples[caseIndex];
-  const {hits,oneToOne,onto}=mappingProperties(sample.arrows,sample.targets);
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Look for collisions and empty targets</h2>
-      <p>One-to-one asks whether two inputs share an output. Onto asks whether every target has an incoming arrow.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Mapping cases">
-        {samples.map(({name},index)=><button type="button" key={name} aria-pressed={caseIndex===index} onClick={()=>setCase(index)}>{name}</button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <div className="galvanic-flow">
-          {hits.map((count,index)=><span key={index} data-active={count!==1}>{MAPPING_LABELS[index]} receives {count} {count===1?'arrow':'arrows'}</span>)}
-        </div>
-        <div className="interference-explanation" role="status">
-          <p>{oneToOne?'No two inputs share an output.':'At least one output has multiple inputs.'}</p>
-          <p>{onto?'Every codomain value is reached.':'At least one codomain value is unused.'}</p>
-        </div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={MAPPING_GUIDE} renderFrame={({ index, progress }) => {
+    const setup = MAPPING_CASES[index];
+    const { oneToOne, onto } = mappingProperties(setup.arrows, setup.targets);
+    return <GuidedScene label="Animated arrows from numbered inputs to lettered targets"
+      draw={(context, width, height) => drawMapping(context, width, height, setup, progress)}
+      readings={[['One-to-one', oneToOne ? 'Yes' : 'No'], ['Onto', onto ? 'Yes' : 'No']]} />;
+  }} note="Gold marks a shared target. Grey marks an unused target." />;
 }
 
-function drawMapping(context,width,height,view,setup) {
-  context.clearRect(0,0,width,height);
-  const scale=Math.min(width/165,height/105);
-  const cos=Math.cos(view.yaw),sin=Math.sin(view.yaw);
-  const project=([x,y,z])=>[width*.5+scale*(x*cos+z*sin),height*.52+scale*((z*cos-x*sin)*Math.sin(view.pitch)-y*Math.cos(view.pitch))];
-  const place=(index,length,side)=>[side*46,(length-1-index*2)*10,index*5-7.5];
-  const {arrows,targets}=setup;
-  const {hits}=mappingProperties(arrows,targets);
-  function point(position,label,color) {
-    const [x,y]=project(position);
-    context.beginPath();context.arc(x,y,10,0,Math.PI*2);context.fillStyle=color;context.fill();
-    context.fillStyle='#142339';context.font='800 12px system-ui';context.textAlign='center';context.fillText(label,x,y+4);
-  }
-  for(const [input,output] of arrows.entries()){
-    const [x,y]=project(place(input,arrows.length,-1));
-    const [endX,endY]=project(place(output,targets,1));
-    const heading=Math.atan2(endY-y,endX-x);
-    const tip=[endX-13*Math.cos(heading),endY-13*Math.sin(heading)];
-    context.beginPath();context.moveTo(x,y);context.lineTo(...tip);
-    for(const angle of [heading+2.65,heading-2.65]){
-      context.moveTo(...tip);context.lineTo(tip[0]+8*Math.cos(angle),tip[1]+8*Math.sin(angle));
+function drawMapping(context, width, height, setup, progress = 1) {
+  context.clearRect(0, 0, width, height);
+  const { arrows, targets } = setup;
+  const { hits } = mappingProperties(arrows, targets);
+  const position = (index, count, x) => [width * x, height * .55 + (index - (count - 1) / 2) * height * .18];
+  context.font = '600 16px system-ui';
+  context.textAlign = 'center';
+  context.fillStyle = '#e8f4ff';
+  context.fillText('Inputs', width * .2, height * .15);
+  context.fillText('Targets', width * .8, height * .15);
+
+  arrows.forEach((output, input) => {
+    const [x, y] = position(input, arrows.length, .2);
+    const [endX, endY] = position(output, targets, .8);
+    const heading = Math.atan2(endY - y, endX - x);
+    const growth = Math.min(1, Math.max(0, progress * 1.5 - input * .16));
+    if (growth === 0) return;
+    const tipX = x + (endX - 24 * Math.cos(heading) - x) * growth;
+    const tipY = y + (endY - 24 * Math.sin(heading) - y) * growth;
+    context.beginPath();
+    context.moveTo(x, y);
+    context.lineTo(tipX, tipY);
+    for (const angle of [heading + 2.65, heading - 2.65]) {
+      context.moveTo(tipX, tipY);
+      context.lineTo(tipX + 12 * Math.cos(angle), tipY + 12 * Math.sin(angle));
     }
-    context.strokeStyle=hits[output]>1?'#ffcf88':'#91deee';context.lineWidth=2;context.stroke();
+    context.strokeStyle = hits[output] > 1 ? '#ffc370' : '#59e5ed';
+    context.lineWidth = 3;
+    context.stroke();
+  });
+
+  function node([x, y], label, color) {
+    context.beginPath();
+    context.arc(x, y, 20, 0, 2 * Math.PI);
+    context.fillStyle = color;
+    context.fill();
+    context.fillStyle = '#101f37';
+    context.font = '800 19px system-ui';
+    context.fillText(label, x, y + 6);
   }
-  arrows.forEach((_,index)=>point(place(index,arrows.length,-1),String(index+1),'#a1ddff'));
-  hits.forEach((count,index)=>point(place(index,targets,1),MAPPING_LABELS[index],
-    count===0?'#c3cbdb':count===1?'#a9e8b3':'#ffcf88'));
+
+  arrows.forEach((_, index) => node(position(index, arrows.length, .2), String(index + 1), '#9bdeff'));
+  hits.forEach((count, index) => node(position(index, targets, .8), MAPPING_LABELS[index],
+    count === 0 ? '#bfcade' : count === 1 ? '#96ebb9' : '#ffc370'));
 }
 
 function MappingExperiment({setup,update}) {
@@ -7928,9 +7448,8 @@ function MappingExperiment({setup,update}) {
         <p>Send two inputs to the same output. Check the two properties. Then change the number of targets and see whether you can reach them all.</p></div>
       <div className="lens-grid">
         <div>
-          <OpticalScene initialView={MAPPING_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-            label="Rotatable arrow diagram from numbered inputs to lettered targets"
-            draw={(context,width,height,view)=>drawMapping(context,width,height,view,setup)} />
+          <GuidedScene label="Arrow diagram from numbered inputs to lettered targets"
+            draw={(context,width,height)=>drawMapping(context,width,height,setup)} readings={[]} />
           <p className="lens-optics-note">Amber marks a shared target. Grey marks an unused target.</p>
         </div>
         <aside className="lens-controls" aria-label="Mapping controls">
@@ -7965,7 +7484,6 @@ function MappingLab({lab}) {
 
 
 const ARCSIN_LAB='class-12-lemh1-principal-values-of-inverse-sine';
-const ARCSIN_CAMERA={yaw:-.32,pitch:.3};
 const DEGREES=Math.PI/180;
 const ARCSIN_EXAMPLES=[30,150,210,330];
 
@@ -7974,31 +7492,27 @@ function principalSine(angle) {
   return {sine:Math.abs(sine)<1e-12?0:sine,principal:Math.round(Math.asin(sine)/DEGREES*1e6)/1e6};
 }
 
+const ARCSIN_GUIDE = [
+  ['The input can already be in the principal range', 'Inside the range', 'Both radii overlap while the angle sweeps to 30°. The green semicircle shows the allowed range from −90° to 90°.', 0, 30],
+  ['Different angles can share a positive sine', 'Same positive height', 'The gold radius moves across 90° to 150°. At 150°, the cyan line again marks a sine height of 0.5 and the green radius is at 30°.', 30, 150],
+  ['The same rule works below the axis', 'Same negative height', 'The gold radius moves from 210° to 330°. Both endpoints give a sine of −0.5 and a principal angle of −30°.', 210, 330],
+];
+
 function ArcsinVisual() {
-  const [angle,setAngle]=useState(150);
-  const {sine,principal}=principalSine(angle);
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Different angles can have the same sine</h2>
-      <p>Compare four angles. The inverse sine always selects an angle between −90° and +90°.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Input angles">
-        {ARCSIN_EXAMPLES.map(value=><button key={value} type="button" aria-pressed={angle===value} onClick={()=>setAngle(value)}>{value}°</button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <div className="galvanic-flow"><span>Input angle · {angle}°</span>
-          <span data-active="true">Sine height · {sine.toFixed(2)}</span><span>Principal angle · {principal}°</span></div>
-        <div className="interference-explanation" role="status"><strong>arcsin(sin {angle}°) = {principal}°</strong>
-          <p>The principal angle has the same sine height as the input angle. It lies in the selected range.</p></div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={ARCSIN_GUIDE} renderFrame={({ index, progress }) => {
+    const [, , , from, to] = ARCSIN_GUIDE[index];
+    const angle = from + (to - from) * progress;
+    const { sine, principal } = principalSine(angle);
+    return <GuidedScene label="Unit circle with moving input and principal radii sharing a horizontal sine line"
+      draw={(context, width, height) => drawArcsinCircle(context, width, height, angle)}
+      readings={[[ 'Input angle', Math.round(angle) + '°'], ['Sine height', sine.toFixed(2)], ['Principal angle', Math.round(principal) + '°']]} />;
+  }} note="Gold is the input radius, green is the principal radius, and the cyan line is their shared height." />;
 }
 
-function drawArcsinCircle(context,width,height,view,angle) {
+function drawArcsinCircle(context,width,height,angle) {
   context.clearRect(0,0,width,height);
   const radius=Math.min(width,height)*.32;
-  const c=Math.cos(view.yaw),s=Math.sin(view.yaw);
-  const project=([x,y,z=0])=>[width*.5+radius*(x*c+z*s),height*.52+radius*((z*c-x*s)*Math.sin(view.pitch)-y*Math.cos(view.pitch))];
+  const project = ([x, y]) => [width * .5 + radius * x, height * .52 - radius * y];
   function trace(points,color,weight=1,fill=null) {
     context.beginPath();
     points.forEach((point,index)=>{
@@ -8022,8 +7536,8 @@ function drawArcsinCircle(context,width,height,view,angle) {
   const input=unit(angle*DEGREES);
   const output=unit(principal*DEGREES);
   context.setLineDash([5,4]);trace([[-1.15,sine],[1.15,sine]],'#8ee9fa',1.3);context.setLineDash([]);
-  trace([[0,0,.018],[input[0],input[1],.018]],'#ffcf88',3.8);
-  trace([[0,0,-.018],[output[0],output[1],-.018]],'#aaf5b8',2);
+  trace([[0,0],input],'#ffcf88',5.5);
+  trace([[0,0],output],'#aaf5b8',2.3);
   for(const [point,color] of [[input,'#ffcf88'],[output,'#aaf5b8']]){
     context.beginPath();context.arc(...project(point),4.2,0,Math.PI*2);context.fillStyle=color;context.fill();
   }
@@ -8039,9 +7553,8 @@ function ArcsinExperiment({angle,setAngle}) {
         <p>Set the input to 30° and 150°. Check the horizontal line and the returned angle. Try the same comparison below the x-axis.</p></div>
       <div className="lens-grid">
         <div>
-          <OpticalScene initialView={ARCSIN_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-            label={`Rotatable unit circle showing input angle ${angle} and principal angle ${principal} degrees`}
-            draw={(context,width,height,view)=>drawArcsinCircle(context,width,height,view,angle)} />
+          <GuidedScene label={`Unit circle showing input angle ${angle} and principal angle ${principal} degrees`}
+            draw={(context,width,height)=>drawArcsinCircle(context,width,height,angle)} readings={[]} />
           <p className="lens-optics-note">Gold = input. Green = principal angle and allowed semicircle. Cyan = shared sine height. The two radii overlap when the angles agree.</p>
         </div>
         <aside className="lens-controls" aria-label="Unit circle controls">
@@ -8080,50 +7593,66 @@ function productMatrix({m,n,p,k,a,b}) {
     a[row].slice(0,n).reduce((sum,value,index)=>sum+value*b[index][col],0)));
 }
 
-function MatrixVisual() {
-  const [term,setTerm]=useState(0);
-  const terms=['1 × 1','2 × 2','3 × 1'];
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>Multiply a row by a column, then add</h2>
-      <p>Use the row (1, 2, 3) and the column (1, 2, 1). Inspect each matching position.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Matching positions">
-        {terms.map((value,index)=><button key={value} type="button" aria-pressed={term===index} onClick={()=>setTerm(index)}>{value}</button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <div className="galvanic-flow">{terms.map((value,index)=><span key={value} data-active={term===index}>{value} = {[1,4,3][index]}</span>)}</div>
-        <div className="interference-explanation" role="status"><strong>1 + 4 + 3 = 8</strong>
-          <p>These three products make one entry in the result matrix.</p></div>
-      </div>
-    </section>
-  );
+const MATRIX_TERMS = MATRIX_START.a[0].map((left, index) => [left, MATRIX_START.b[index][0]]);
+const MATRIX_GUIDE = MATRIX_TERMS.map(([a, b], index) => [
+  'Pair ' + (index + 1) + ' contributes ' + (a * b),
+  ['First pair', 'Second pair', 'Third pair'][index],
+  'Multiply ' + a + ' from row 1 of A by ' + b + ' from column 1 of B. Add that product to entry (1, 1).',
+]);
+
+function drawMatrixTerms(context, width, height, index, progress) {
+  context.clearRect(0, 0, width, height);
+  const colors = ['#64e3da', '#c69dff', '#ffcb7d'];
+  const box = (x, y, text, color, size = 26) => {
+    context.beginPath();
+    context.roundRect(x - 43, y - 22, 86, 44, 10);
+    context.fillStyle = color + '30';
+    context.fill();
+    context.strokeStyle = color;
+    context.lineWidth = 1.6;
+    context.stroke();
+    context.fillStyle = '#fff';
+    context.textAlign = 'center';
+    context.font = '700 ' + size + 'px system-ui';
+    context.fillText(text, x, y + size * .35);
+  };
+  const xAt = slot => width * (.23 + .27 * slot);
+  MATRIX_TERMS.forEach(([a, b], slot) => {
+    const x = xAt(slot);
+    context.globalAlpha = slot === index ? 1 : .55;
+    box(x, height * .22, a + ' × ' + b, colors[slot]);
+    context.globalAlpha = 1;
+    if (slot < index) box(x, height * .76, a * b, colors[slot]);
+  });
+  const [a, b] = MATRIX_TERMS[index];
+  const x = xAt(index);
+  box(x, height * (.34 + .42 * progress), a * b, colors[index]);
 }
 
-function drawMatrixProduct(context,width,height,view,setup,result) {
-  context.clearRect(0,0,width,height);
-  const scale=Math.min(width/188,height/110);
-  const cos=Math.cos(view.yaw),sin=Math.sin(view.yaw);
-  const project=([x,y,z])=>[width*.5+scale*(x*cos+z*sin),height*.53+scale*((z*cos-x*sin)*Math.sin(view.pitch)-y*Math.cos(view.pitch))];
-  function tile(x,z,value,selected) {
-    const y=selected?8:0;
-    const points=[[x-7,y,z-7],[x+7,y,z-7],[x+7,y,z+7],[x-7,y,z+7]];
-    context.beginPath();
-    points.forEach((point,index)=>{const [px,py]=project(point);if(index===0)context.moveTo(px,py);else context.lineTo(px,py);});
-    context.closePath();context.fillStyle=selected?'#507a81':'#2e4864';context.fill();
-    context.strokeStyle=selected?'#ffcf88':'#8aa7c4';context.stroke();
-    context.font='700 12px system-ui';context.fillStyle='#fff';context.textAlign='center';
-    context.fillText(String(value),...project([x,y,z+3]));
-  }
-  for(const [title,origin,rows,cols,values,picked] of [
-    ['A',-61,setup.m,setup.n,setup.a,(row)=>row===setup.row],
-    ['B',0,setup.k,setup.p,setup.b,(_,col)=>col===setup.col],
-    ['AB',61,setup.m,setup.p,result,(row,col)=>row===setup.row&&col===setup.col],
-  ]){
-    context.font='700 13px system-ui';context.fillStyle='#cfe3f8';context.textAlign='center';
-    context.fillText(values?title:'AB undefined',...project([origin,5,-37]));
-    if(!values)continue;
-    for(let row=0;row<rows;row++)for(let col=0;col<cols;col++)tile(origin+(col-(cols-1)/2)*16,(row-(rows-1)/2)*18,values[row][col],picked(row,col));
-  }
+function MatrixVisual() {
+  return <GuidedLesson steps={MATRIX_GUIDE} renderFrame={({ index, progress }) => {
+    const paired = MATRIX_TERMS.slice(0, index + Number(progress === 1));
+    const sum = paired.reduce((total, [a, b]) => total + a * b, 0);
+    return <GuidedScene label="Matching row and column entries multiply and their products move into a sum"
+      draw={(context, width, height) => drawMatrixTerms(context, width, height, index, progress)}
+      readings={[[ 'Collected products', paired.map(([a, b]) => a * b).join(' + ') || '—'], ['Running total', sum]]} />;
+  }} note="The three products fill one entry of AB. The same procedure uses a different row or column for another entry." />;
+}
+
+function MatrixPreview({ setup, result }) {
+  const groups = [
+    ['A', setup.a, setup.m, setup.n, row => row === setup.row],
+    ['B', setup.b, setup.k, setup.p, (_, col) => col === setup.col],
+    ['AB', result, setup.m, setup.p, (row, col) => row === setup.row && col === setup.col],
+  ];
+  return <div className="matrix-preview">
+    {groups.map(([name, values, rows, cols, selected]) => <table key={name}>
+      <caption>{name}</caption>
+      <tbody>{values ? values.slice(0, rows).map((entries, row) => <tr key={row}>
+        {entries.slice(0, cols).map((value, col) => <td key={col} data-selected={selected(row, col)}>{value}</td>)}
+      </tr>) : <tr><td>Undefined</td></tr>}</tbody>
+    </table>)}
+  </div>;
 }
 
 function MatrixEntry({label,value,onValue}) {
@@ -8161,9 +7690,7 @@ function MatrixExperiment({setup,update}) {
         <p>Change the result row and column to see which entries are multiplied. Change either inner dimension and check when the product is undefined.</p></div>
       <div className="lens-grid">
         <div>
-          <OpticalScene initialView={RELATION_CAMERA} alternateView={CIRCUIT_TOP} alternateLabel="Top view"
-            label="Rotatable A, B and AB matrices with a highlighted row, column and result entry"
-            draw={(context,width,height,view)=>drawMatrixProduct(context,width,height,view,current,result)} />
+          <MatrixPreview setup={current} result={result} />
           {result && <p className="relation-results"><strong>Entry ({row+1}, {col+1})</strong> {' '}
             {setup.a[row].slice(0,setup.n).map((value,index)=>`(${value} × ${setup.b[index][col]})`).join(' + ')} = {result[row][col]}</p>}
           {!result && <p className="relation-results" role="status">Product undefined. A has {setup.n} {setup.n===1?'column':'columns'}, while B has {setup.k} {setup.k===1?'row':'rows'}.</p>}
@@ -8227,40 +7754,28 @@ function mathPlane(context,width,height,view,xLimit,yLimit) {
 const DET_LAB='class-12-lemh1-the-2-2-determinant';
 const DET_START={a:2,b:1,c:1,d:2};
 const determinant=({a,b,c,d})=>a*d-b*c;
-const determinantExamples=[
-  {name:'Independent rows',data:DET_START},
-  {name:'Swap the rows',data:{a:1,b:2,c:2,d:1}},
-  {name:'Proportional rows',data:{a:1,b:1,c:2,d:2}},
+const DETERMINANT_STEPS = [
+  ['Two independent rows enclose an area', 'Form an area', 'The gold row and green row stretch from the origin. Their endpoints define the sides of a parallelogram.', { a: 0, b: 0, c: 0, d: 0 }, DET_START],
+  ['Swapping rows reverses the sign', 'Swap the rows', 'Follow the colored endpoints as they swap. The final parallelogram covers the original area and the determinant has the opposite sign.', DET_START, { a: 1, b: 2, c: 2, d: 1 }],
+  ['Proportional rows collapse to a line', 'Make rows proportional', 'Watch the vectors line up. Once one row is a multiple of the other, the enclosed area is zero.', { a: 1, b: 2, c: 2, d: 1 }, { a: 1, b: 1, c: 2, d: 2 }],
 ];
 
 function DeterminantVisual() {
-  const [example,setExample]=useState(0);
-  const {a,b,c,d}=determinantExamples[example].data;
-  const det=determinant({a,b,c,d});
-  return (
-    <section className="interference-visual" aria-label="Visualize">
-      <h2>The sign can change while the area stays the same</h2>
-      <p>Compare two independent rows, the same rows in reverse order, and a proportional pair.</p>
-      <div className="lens-actions interference-screen" role="group" aria-label="Matrix examples">
-        {determinantExamples.map(({name},index)=><button type="button" key={name} aria-pressed={example===index}
-          onClick={()=>setExample(index)}>{name}</button>)}
-      </div>
-      <div className="hydrogen-visual-grid">
-        <div className="galvanic-flow"><span>Row 1 · ({a}, {b})</span><span>Row 2 · ({c}, {d})</span>
-          <strong className="functional-formula">{a} × {d} − {b} × {c} = {det}</strong></div>
-        <div className="interference-explanation" role="status"><strong>Area = {Math.abs(det)} square units</strong>
-          <p>{det===0?'The vectors point along the same line. The parallelogram has collapsed.'
-            :det>0?'The ordered vectors have positive orientation.':'The order is reversed, so the determinant is negative.'}</p></div>
-      </div>
-    </section>
-  );
+  return <GuidedLesson steps={DETERMINANT_STEPS} renderFrame={({ index, progress }) => {
+    const [, , , from, to] = DETERMINANT_STEPS[index];
+    const setup = Object.fromEntries(Object.keys(from).map(key => [key, from[key] + (to[key] - from[key]) * progress]));
+    const det = determinant(setup);
+    return <GuidedScene label="Two moving vectors and the area of their parallelogram"
+      draw={(context, width, height) => drawDeterminant(context, width, height, SIDE_CAMERA, setup)}
+      readings={[['Determinant', det.toFixed(2)], ['Parallelogram area', Math.abs(det).toFixed(2)]]} />;
+  }} note="Traces are interpolated as the row endpoints move. Compare the area before and after the row swap." />;
 }
 
 function drawDeterminant(context,width,height,view,setup) {
   const {a,b,c,d}=setup;
   const drawing=mathPlane(context,width,height,view,6.25,6.25);
   drawing.axes();
-  drawing.path([[0,0],[a,b],[a+c,b+d],[c,d]],{stroke:'#8ee9fa',fill:'#619dca55'});
+  drawing.path([[0,0],[a,b],[a+c,b+d],[c,d]],{stroke:'#8ee9fa',fill:determinant(setup) < 0 ? '#b68aff68' : '#42dcdc55',weight:2});
   for(const [x,y,label,color] of [[a,b,'Row 1','#ffcf88'],[c,d,'Row 2','#aaf5b8']]){
     drawing.path([[0,0],[x,y]],{stroke:color,weight:2.5});
     drawing.point([x,y],color);
@@ -8276,9 +7791,8 @@ function DeterminantExperiment({setup,update}) {
         <p>Swap the rows and compare the two readouts. Then make the second row a multiple of the first and watch the parallelogram collapse.</p></div>
       <div className="lens-grid">
         <div>
-          <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-            label="Rotatable coordinate plane showing the parallelogram formed by the two matrix rows"
-            draw={(context,width,height,view)=>drawDeterminant(context,width,height,view,setup)} />
+          <GuidedScene label="Parallelogram formed by the two matrix rows"
+            draw={(context,width,height)=>drawDeterminant(context,width,height,SIDE_CAMERA,setup)} readings={[]} />
           <p className="lens-optics-note">Gold is row 1. Green is row 2. Each grid step is one coordinate unit.</p>
         </div>
         <aside className="lens-controls" aria-label="Determinant controls">
@@ -8309,23 +7823,11 @@ function DeterminantLab({lab}) {
 }
 
 
-function CalculusScene({label,draw}) {
-  return <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-    label={label} draw={draw} />;
-}
-
 function sampleCurve(fn,start,end,segments=80) {
   return Array.from({length:segments+1},(_,index)=>{
     const x=start+(end-start)*index/segments;
     return [x,fn(x)];
   });
-}
-
-function GraphFormula({formula,heading,children}) {
-  return <div className="hydrogen-visual-grid">
-    <div className="galvanic-flow"><strong className="functional-formula">{formula}</strong></div>
-    <div className="interference-explanation"><strong>{heading}</strong><p>{children}</p></div>
-  </div>;
 }
 
 const gradientChoices=[{id:'corner',label:'f(x) = |x|',fn:Math.abs},{id:'smooth',label:'f(x) = x²',fn:x=>x*x}];
@@ -8349,20 +7851,20 @@ function drawGradients(context,width,height,view,{curve,gap}) {
   plot.point([0,0],'#ffffff');
 }
 
+const GRADIENT_GUIDE = [
+  ['The slopes disagree at the corner', 'Absolute value', 'Both points approach the origin. The gold secant stays at slope −1 while the green secant stays at +1.'],
+  ['Both slopes approach the horizontal', 'Parabola', 'The two secants flatten as the points approach the origin. Their slopes tend to the same number, 0.'],
+];
+
 function GradientsVisual() {
-  const [showLimits,setShowLimits]=useState(false);
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>Both curves meet at the origin</h2>
-    <p>Continuity asks where the curves meet. Differentiability asks how the slopes approach that point.</p>
-    <div className="lens-actions interference-screen"><button type="button" aria-pressed={showLimits}
-      onClick={()=>setShowLimits(value=>!value)}>{showLimits?'Show continuity':'Reveal slope limits'}</button></div>
-    <GraphFormula formula={showLimits?'Left: −1 · Right: +1':'|x| → 0 from both sides'} heading="Corner at x = 0">
-      {showLimits?'The secants stay tilted in different directions as their points approach the origin.':'The graph reaches the same value from the left and the right.'}
-    </GraphFormula>
-    <GraphFormula formula={showLimits?'Left: 0 · Right: 0':'x² → 0 from both sides'} heading="Smooth at x = 0">
-      {showLimits?'Both secants approach the same horizontal tangent.':'The graph reaches the same value from the left and the right.'}
-    </GraphFormula>
-  </section>;
+  return <GuidedLesson steps={GRADIENT_GUIDE} renderFrame={({ index, progress }) => {
+    const { id, label, fn } = gradientChoices[index];
+    const gap = 1.8 - 1.79 * progress;
+    const [left, right] = gradientSlopes(fn, gap);
+    return <GuidedScene label="Left and right secants moving toward the origin"
+      draw={(context, width, height) => drawGradients(context, width, height, SIDE_CAMERA, { curve: id, gap })}
+      readings={[[ 'Function', label], ['Left slope', left.toFixed(2)], ['Right slope', right.toFixed(2)]]} />;
+  }} note="Gold approaches from the left and green from the right. The slope values describe the current secants." />;
 }
 
 function GradientsLab({lab}) {
@@ -8379,8 +7881,8 @@ function GradientsLab({lab}) {
       <div className="lens-inquiry"><h2>Bring the secants toward zero</h2>
         <p>Reduce h and watch the two slopes. Change the function while keeping the same h to compare their behaviour.</p></div>
       <div className="lens-grid"><div>
-        <CalculusScene label="Rotatable graph with left and right secants through the origin"
-          draw={(context,width,height,view)=>drawGradients(context,width,height,view,setup)} />
+        <GuidedScene label="Graph with left and right secants through the origin"
+          draw={(context,width,height)=>drawGradients(context,width,height,SIDE_CAMERA,setup)} readings={[]} />
         <p className="lens-optics-note">Gold marks the left secant. Green marks the right secant. The blue line is the function.</p>
       </div><aside className="lens-controls" aria-label="Secant controls">
         <div className="lens-controls-header"><h2>Function and distance</h2><button type="button" onClick={()=>update(gradientStart)}>Reset</button></div>
@@ -8419,20 +7921,20 @@ function drawTurningPoint(context,width,height,view,{index,center,offset}) {
   plot.point([x,y],'#ffffff');
 }
 
+const TURNING_GUIDE = [
+  ['Falling then rising gives a minimum', 'Minimum', 'The tangent tilts downward on the left and upward on the right. The derivative changes from negative to positive.'],
+  ['Rising then falling gives a maximum', 'Maximum', 'The tangent tilts upward on the left and downward on the right. The derivative changes from positive to negative.'],
+  ['A flat point can keep rising', 'Flat point', 'The cubic rises on both sides. Its tangent becomes horizontal for an instant and the derivative remains positive on both sides.'],
+];
+
 function TurningVisual() {
-  const [index,choose]=useState(0);
-  const model=turningCurves[index];
-  const signs=['−  →  0  →  +','+  →  0  →  −','+  →  0  →  +'];
-  const messages=['The function falls before c and rises after it.','The function rises before c and falls after it.','The curve rises on both sides of c even though the tangent is horizontal at c.'];
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>A horizontal tangent can tell three different stories</h2>
-    <p>The first derivative test compares the signs immediately to either side of a critical point.</p>
-    <div className="lens-actions interference-screen" role="group" aria-label="Sign patterns">
-      {turningCurves.map(({id,label},i)=><button type="button" key={id} aria-pressed={i===index}
-        onClick={()=>choose(i)}>{label}</button>)}
-    </div>
-    <GraphFormula formula={signs[index]} heading={model.label}>{messages[index]}</GraphFormula>
-  </section>;
+  return <GuidedLesson steps={TURNING_GUIDE} renderFrame={({ index, progress }) => {
+    const offset = 3.4 * (progress - .5);
+    const slope = turningCurves[index].d(offset);
+    return <GuidedScene label="A tangent slides across a stationary point"
+      draw={(context, width, height) => drawTurningPoint(context, width, height, SIDE_CAMERA, { index, center: 0, offset })}
+      readings={[[ 'Probe x', offset.toFixed(2)], ['Tangent slope', slope.toFixed(2)], ['Derivative signs', ['− → 0 → +', '+ → 0 → −', '+ → 0 → +'][index]]]} />;
+  }} note="The white segment is the tangent. The purple marker shows where the derivative is zero." />;
 }
 
 function TurningPointLab({lab}) {
@@ -8450,8 +7952,8 @@ function TurningPointLab({lab}) {
       <div className="lens-inquiry"><h2>Slide the tangent through c</h2>
         <p>Move the probe from a negative offset to a positive offset. Compare the slope at the same offsets on the three curves.</p></div>
       <div className="lens-grid"><div>
-        <CalculusScene label="Rotatable graph showing a moving tangent on each side of a stationary point"
-          draw={(ctx,width,height,view)=>drawTurningPoint(ctx,width,height,view,setup)} />
+        <GuidedScene label="Graph showing a moving tangent on each side of a stationary point"
+          draw={(ctx,width,height)=>drawTurningPoint(ctx,width,height,SIDE_CAMERA,setup)} readings={[]} />
         <p className="lens-optics-note">Gold is left of c. Green is right of c. The white segment is the tangent at the probe.</p>
       </div><aside className="lens-controls" aria-label="Tangent controls">
         <div className="lens-controls-header"><h2>Curve and probe</h2><button type="button" onClick={()=>update(turningStart)}>Reset</button></div>
@@ -8493,22 +7995,21 @@ function drawSignedIntegral(context,width,height,view,setup) {
   }
 }
 
+const SIGNED_AREA_GUIDE = [
+  ['The triangle below the axis contributes −2', 'Below the axis', 'Extend the interval from zero toward −2. The orange triangle grows below the x-axis.'],
+  ['The triangle above the axis contributes +2', 'Above the axis', 'Extend the interval from zero toward +2. The green triangle grows to the same size above the axis.'],
+  ['Equal areas cancel in the signed sum', 'Add the contributions', 'Both triangles grow together. The geometric area increases as the integral stays at zero.'],
+];
+
 function SignedAreaVisual() {
-  const [step,choose]=useState(0);
-  const formulas=['−½ × 2 × 2 = −2','½ × 2 × 2 = 2','−2 + 2 = 0'];
-  const titles=['Below the axis','Above the axis','The two contributions cancel'];
-  const notes=['From −2 to 0, the orange triangle represents negative values of x.',
-    'From 0 to 2, the green triangle represents positive values of x.',
-    'The geometric area of the two triangles adds to 4. Their signed integral is zero.'];
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>Two equal triangles can sum to zero</h2>
-    <p>Trace the contribution of each side of the x-axis before adding them.</p>
-    <div className="lens-actions interference-screen" role="group" aria-label="Contributions">
-      {titles.map((title,index)=><button type="button" key={title} aria-pressed={index===step}
-        onClick={()=>choose(index)}>{title}</button>)}
-    </div>
-    <GraphFormula formula={formulas[step]} heading={titles[step]}>{notes[step]}</GraphFormula>
-  </section>;
+  return <GuidedLesson steps={SIGNED_AREA_GUIDE} renderFrame={({ index, progress }) => {
+    const setup = { lower: index === 1 ? 0 : -2 * progress, upper: index === 0 ? 0 : 2 * progress };
+    const { negative, positive, integral } = signedAreas(setup);
+    return <GuidedScene label="Shaded triangles grow below and above the x-axis"
+      draw={(context, width, height) => drawSignedIntegral(context, width, height, SIDE_CAMERA, setup)}
+      readings={[[ 'Below the axis', negative.toFixed(2)], ['Above the axis', positive.toFixed(2)],
+        ['Signed integral', integral.toFixed(2)], ['Geometric area', (positive - negative).toFixed(2)]]} />;
+  }} />;
 }
 
 function SignedIntegralLab({lab}) {
@@ -8524,8 +8025,8 @@ function SignedIntegralLab({lab}) {
       <div className="lens-inquiry"><h2>Find an interval that cancels</h2>
         <p>Start with equal distances from zero. Move one bound, then swap the bounds and compare the integral with the area.</p></div>
       <div className="lens-grid"><div>
-        <CalculusScene label="Rotatable plot of y equals x with shaded positive and negative regions"
-          draw={(ctx,width,height,view)=>drawSignedIntegral(ctx,width,height,view,setup)} />
+        <GuidedScene label="Plot of y equals x with shaded positive and negative regions"
+          draw={(ctx,width,height)=>drawSignedIntegral(ctx,width,height,SIDE_CAMERA,setup)} readings={[]} />
         <p className="lens-optics-note">Orange is below the axis and green is above. Their readouts are measured from left to right.</p>
       </div><aside className="lens-controls" aria-label="Integration limits">
         <div className="lens-controls-header"><h2>Limits of integration</h2><button type="button" onClick={()=>update(signedStart)}>Reset</button></div>
@@ -8553,33 +8054,40 @@ function lineArea({slope,intercept,end,count,edge}) {
   return {sections,dx,exact,approximate};
 }
 
-function drawLineArea(context,width,height,view,setup) {
+function drawLineArea(context,width,height,view,setup,showStrips = true) {
   const {sections,dx}=lineArea(setup);
   const {slope,intercept,end}=setup;
   const plot=mathPlane(context,width,height,view,4.6,9.6);
   plot.axes();
   const top=intercept+slope*end;
   plot.path([[0,0],[0,intercept],[end,top],[end,0]],{stroke:'#8fead2',fill:'#58c3bc55'});
-  for(const {x,height} of sections){
+  if (showStrips) for(const {x,height} of sections){
     plot.path([[x,0],[x,height],[x+dx,height],[x+dx,0]],{stroke:'#ffd294',fill:'#ffbc5d31',weight:1.1});
   }
   plot.path([[0,intercept],[end,top]],{stroke:'#a7fbe6',weight:2.8});
   plot.label('b',[end,-.45]);
 }
 
+const LINE_AREA_GUIDE = [
+  ['The area under the line grows with the interval', 'Build the area', 'As b moves from 0 to 3, the green region grows into a trapezium. Its final height is 4 and its exact area is 7.5.'],
+  ['Left endpoints form a lower estimate', 'Left endpoints', 'The top-left corner of each strip touches the line. Watch the uncovered green gaps shrink as the strips get narrower.'],
+  ['Right endpoints form an upper estimate', 'Right endpoints', 'The top-right corner touches the line. With more strips, the gold overhang shrinks toward the same exact area.'],
+];
+
 function LineAreaVisual() {
-  const [split,change]=useState(false);
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>Split a trapezium into a rectangle and a triangle</h2>
-    <p>For y = x + 1 over 0 ≤ x ≤ 3, the starting height is 1 and the line rises by 3.</p>
-    <div className="lens-actions interference-screen"><button type="button" aria-pressed={split}
-      onClick={()=>change(value=>!value)}>{split?'Show the trapezium':'Show the two pieces'}</button></div>
-    <GraphFormula formula={split?'3 × 1 + ½ × 3 × 3 = 7.5':'(1 + 4) ÷ 2 × 3 = 7.5'}
-      heading={split?'Base rectangle plus the rise':'Average the two endpoint heights'}>
-      {split?'The intercept sets the rectangle’s height. The slope sets the triangle’s height.':
-        'A straight line gives equal changes in height for equal steps in width.'}
-    </GraphFormula>
-  </section>;
+  return <GuidedLesson steps={LINE_AREA_GUIDE} renderFrame={({ index, progress }) => {
+    const setup = {
+      ...lineAreaStart,
+      end: index === 0 ? 3 * progress : 3,
+      edge: index === 2 ? 'right' : 'left',
+      count: 2 + Math.floor(progress * 22),
+    };
+    const { exact, approximate, dx } = lineArea(setup);
+    return <GuidedScene label="Area under a straight line with progressively narrower rectangles"
+      draw={(context, width, height) => drawLineArea(context, width, height, SIDE_CAMERA, setup, index > 0)}
+      readings={index === 0 ? [['Right bound', setup.end.toFixed(2)], ['Exact area', exact.toFixed(2)]]
+        : [['Strip width', dx.toFixed(3)], ['Estimate', approximate.toFixed(3)], ['Exact area', exact.toFixed(3)]]} />;
+  }} />;
 }
 
 function LineAreaLab({lab}) {
@@ -8596,8 +8104,8 @@ function LineAreaLab({lab}) {
       <div className="lens-inquiry"><h2>Make the strips thinner</h2>
         <p>Keep the line fixed and change the rectangle count. Compare left and right endpoints, then set the slope to zero.</p></div>
       <div className="lens-grid"><div>
-        <CalculusScene label="Rotatable area beneath a line with adjustable approximating rectangles"
-          draw={(ctx,width,height,view)=>drawLineArea(ctx,width,height,view,setup)} />
+        <GuidedScene label="Area beneath a line with adjustable approximating rectangles"
+          draw={(ctx,width,height)=>drawLineArea(ctx,width,height,SIDE_CAMERA,setup)} readings={[]} />
         <p className="lens-optics-note">Green is the actual area. Gold outlines show the strips used in the estimate.</p>
       </div><aside className="lens-controls" aria-label="Line and rectangle controls">
         <div className="lens-controls-header"><h2>Line and strips</h2><button type="button" onClick={()=>update(lineAreaStart)}>Reset</button></div>
@@ -8623,7 +8131,7 @@ function initialValueSolution({x0,y0}) {
   return {constant,at:x=>x*x+constant};
 }
 
-function drawInitialValue(context,width,height,view,setup) {
+function drawInitialValue(context,width,height,view,setup,showInitial = true) {
   const {x0,y0,probe}=setup;
   const {at,constant}=initialValueSolution(setup);
   const plot=mathPlane(context,width,height,view,3.25,7.25);
@@ -8636,27 +8144,33 @@ function drawInitialValue(context,width,height,view,setup) {
     plot.path([[x-dx,y-slope*dx],[x+dx,y+slope*dx]],{stroke:'#6689ab',weight:1});
   }
   plot.path(sampleCurve(at,-2.5,2.5).filter(([,y])=>y<=7),{stroke:'#86ffd7',weight:3.2});
-  plot.point([x0,y0],'#ffd393');
+  if (showInitial) {
+    plot.point([x0,y0],'#ffd393');
+    plot.label('Initial point',[x0,y0+.48],'#ffd393');
+  }
   plot.point([probe,at(probe)],'#d9cbff');
-  plot.label('Initial point',[x0,y0+.48],'#ffd393');
 }
 
+const INITIAL_VALUE_GUIDE = [
+  ['Many curves have the same derivative', 'General family', 'Watch the green parabola shift vertically. Every position has slope 2x at the same x-coordinate.'],
+  ['The initial point fixes the vertical shift', 'Initial point', 'Move the gold point up to (1, 2). The highlighted curve follows. At the end, 2 = 1² + C, so C = 1.'],
+  ['The point selects a single solution', 'Particular curve', 'Follow the purple probe along y = x² + 1. Its slope still follows the arrows of the same slope field.'],
+];
+
 function InitialValueVisual() {
-  const [step,advance]=useState(0);
-  const stages=['General family','Initial point','Particular curve'];
-  const formulas=['y = x² + C','2 = 1² + C','y = x² + 1'];
-  const notes=['Every vertical shift has the same derivative, 2x.',
-    'The condition y(1) = 2 means the curve must pass through the point (1, 2).',
-    'Only C = 1 meets the condition. It shifts the whole parabola up by one unit.'];
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>One point picks one curve</h2>
-    <p>Follow the steps that turn a family of solutions into a particular solution.</p>
-    <div className="lens-actions interference-screen" role="group" aria-label="Solution steps">
-      {stages.map((stage,index)=><button key={stage} type="button" aria-pressed={step===index}
-        onClick={()=>advance(index)}>{stage}</button>)}
-    </div>
-    <GraphFormula formula={formulas[step]} heading={stages[step]}>{notes[step]}</GraphFormula>
-  </section>;
+  return <GuidedLesson steps={INITIAL_VALUE_GUIDE} renderFrame={({ index, progress }) => {
+    const setup = {
+      x0: 1,
+      y0: index === 0 ? -1 + 4 * progress : index === 1 ? 1 + progress : 2,
+      probe: index === 2 ? -1.8 + 3.6 * progress : 0,
+    };
+    const { constant, at } = initialValueSolution(setup);
+    return <GuidedScene label="A parabola shifts through a slope field and follows an initial condition"
+      draw={(context, width, height) => drawInitialValue(context, width, height, SIDE_CAMERA, setup, index > 0)}
+      readings={index === 0 ? [['Derivative', '2x'], ['Vertical shift C', constant.toFixed(2)]]
+        : [['Initial point', '(1, ' + setup.y0.toFixed(2) + ')'], ['Constant C', constant.toFixed(2)],
+          ['Probe', '(' + setup.probe.toFixed(2) + ', ' + at(setup.probe).toFixed(2) + ')']]} />;
+  }} note="Gold marks the initial point. Purple marks the moving probe." />;
 }
 
 function InitialValueLab({lab}) {
@@ -8672,8 +8186,8 @@ function InitialValueLab({lab}) {
       <div className="lens-inquiry"><h2>Move the initial point through the family</h2>
         <p>Change y₀ and watch the curve shift. Move the probe to the same x on two different curves and compare its slope.</p></div>
       <div className="lens-grid"><div>
-        <CalculusScene label="Rotatable slope field with several parabolas and a highlighted initial-value solution"
-          draw={(ctx,width,height,view)=>drawInitialValue(ctx,width,height,view,setup)} />
+        <GuidedScene label="Slope field with several parabolas and a highlighted initial-value solution"
+          draw={(ctx,width,height)=>drawInitialValue(ctx,width,height,SIDE_CAMERA,setup)} readings={[]} />
         <p className="lens-optics-note">Gold is the initial point. Purple marks the independent probe on the selected green curve.</p>
       </div><aside className="lens-controls" aria-label="Initial condition controls">
         <div className="lens-controls-header"><h2>Starting point and probe</h2><button type="button" onClick={()=>update(initialValueStart)}>Reset</button></div>
@@ -8722,22 +8236,21 @@ function drawDotProduct(context,width,height,view,setup) {
   plot.label('b',[b[0],b[1]+.35,b[2]],'#a6eaff');
 }
 
+const DOT_GUIDE = [
+  ['An acute angle gives a positive dot product', 'Acute angle', 'The cyan vector b turns away from the gold vector a. Its green projection still points in the positive x-direction.', 15, 55],
+  ['Perpendicular vectors give a zero dot product', 'Right angle', 'The projection shrinks to zero as b turns to 90°. The vectors are now perpendicular.', 55, 90],
+  ['An obtuse angle gives a negative dot product', 'Obtuse angle', 'Past 90°, the green projection points to the left, opposite to the direction of a.', 90, 145],
+];
+
 function DotVisual() {
-  const [kind,change]=useState(0);
-  const signs=['cos θ > 0','cos θ = 0','cos θ < 0'];
-  const topics=['Acute angle','Right angle','Obtuse angle'];
-  const notes=['The projection of b points along a, so the dot product is positive.',
-    'The projection of b onto a has zero length, so the dot product is zero.',
-    'The projection of b points opposite to a, so the dot product is negative.'];
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>A projection carries a direction</h2>
-    <p>Read the sign of the dot product from the angle between two nonzero vectors.</p>
-    <div className="lens-actions interference-screen" role="group" aria-label="Angle types">
-      {topics.map((topic,index)=><button type="button" key={topic} aria-pressed={index===kind}
-        onClick={()=>change(index)}>{topic}</button>)}
-    </div>
-    <GraphFormula formula={signs[kind]} heading={topics[kind]}>{notes[kind]}</GraphFormula>
-  </section>;
+  return <GuidedLesson steps={DOT_GUIDE} renderFrame={({ index, progress }) => {
+    const [, , , from, to] = DOT_GUIDE[index];
+    const setup = { ...vectorStart, elevation: 18, azimuth: from + (to - from) * progress };
+    const { angle, projection, dot } = dotGeometry(setup);
+    return <GuidedScene label="A rotating vector changes its signed projection onto the x-axis"
+      draw={(context, width, height) => drawDotProduct(context, width, height, { yaw: .37, pitch: .47 }, setup)}
+      readings={[[ 'Angle between vectors', angle.toFixed(1) + '°'], ['Signed projection', projection.toFixed(2)], ['Dot product', dot.toFixed(2)]]} />;
+  }} />;
 }
 
 function DotProductLab({lab}) {
@@ -8795,22 +8308,21 @@ function drawSpatialLine(context,width,height,view,setup) {
   plot.point(point,'#a4ffd5',5.4);
 }
 
+const SPATIAL_LINE_GUIDE = [
+  ['At zero the point is the anchor', 'Start at A', 'Watch the green point arrive at A = (1, 0, 2) as t reaches zero.', -.8, 0],
+  ['A positive parameter moves forward', 'Add a direction vector', 'Increase t from 0 to 1. The point moves by (2, 1, 0) and reaches (3, 1, 2).', 0, 1],
+  ['A negative parameter reverses direction', 'Subtract a direction vector', 'The point passes the anchor and reaches (−1, −1, 2) at t = −1. The z-coordinate stays at 2 throughout.', 1, -1],
+];
+
 function SpatialLineVisual() {
-  const [step,setStep]=useState(0);
-  const phases=['Start at A','Add one direction vector','Subtract one direction vector'];
-  const formulas=['P(0) = (1, 0, 2)','P(1) = (3, 1, 2)','P(−1) = (−1, −1, 2)'];
-  const notes=['The zero multiplier puts the point at the anchor.',
-    'Add (2, 1, 0). The x-coordinate increases by 2 and the y-coordinate by 1.',
-    'Subtract (2, 1, 0) to move the same distance in the opposite direction.'];
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>One parameter generates a line in space</h2>
-    <p>Start from (1, 0, 2) and follow the vector (2, 1, 0) in either direction.</p>
-    <div className="lens-actions interference-screen" role="group" aria-label="Parameter examples">
-      {phases.map((phase,index)=><button type="button" key={phase} aria-pressed={index===step}
-        onClick={()=>setStep(index)}>{phase}</button>)}
-    </div>
-    <GraphFormula formula={formulas[step]} heading={phases[step]}>{notes[step]}</GraphFormula>
-  </section>;
+  return <GuidedLesson steps={SPATIAL_LINE_GUIDE} renderFrame={({ index, progress }) => {
+    const [, , , from, to] = SPATIAL_LINE_GUIDE[index];
+    const setup = { ...spatialLineStart, t: from + (to - from) * progress };
+    const point = spatialLine(setup)(setup.t);
+    return <GuidedScene label="A point moves in both directions along a three-dimensional line"
+      draw={(context, width, height) => drawSpatialLine(context, width, height, { yaw: -.38, pitch: .49 }, setup)}
+      readings={[[ 'Parameter t', setup.t.toFixed(2)], ['Point P(t)', '(' + point.map(value => value.toFixed(2)).join(', ') + ')']]} />;
+  }} note="Gold marks the anchor. Green shows the displacement from the anchor to the moving point." />;
 }
 
 function SpatialLineLab({lab}) {
@@ -8878,17 +8390,19 @@ function drawCornerOptimisation(context,width,height,view,setup) {
   }
 }
 
+const CORNER_GUIDE = [
+  ['The last contact is a single corner', 'One winning corner', 'Sweep the line 3x + 2y = Z across the feasible triangle. The last contact is (3, 0), where the score reaches 9.'],
+  ['The last contact can be a whole edge', 'Tied edge', 'With equal weights, the score line stays parallel to the diagonal boundary. At score 6, the whole edge ties for the maximum.'],
+];
+
 function CornerVisual() {
-  const [tie,change]=useState(false);
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>The last contact gives the highest score</h2>
-    <p>For x + y ≤ 3 with x and y nonnegative, compare two objectives on the same feasible triangle.</p>
-    <div className="lens-actions interference-screen"><button type="button" aria-pressed={tie}
-      onClick={()=>change(value=>!value)}>{tie?'Compare a single winner':'Compare tied corners'}</button></div>
-    <GraphFormula formula={tie?'Z = 2x + 2y':'Z = 3x + 2y'} heading={tie?'The full edge ties at 6':'The corner (3, 0) wins at 9'}>
-      {tie?'Every point with x + y = 3 gets the same score.':'Moving one unit from y to x increases the score by one.'}
-    </GraphFormula>
-  </section>;
+  return <GuidedLesson steps={CORNER_GUIDE} renderFrame={({ index, progress }) => {
+    const setup = { ...cornersStart, a: index === 0 ? 3 : 2, level: 100 * progress };
+    const { max } = cornerScores(setup);
+    return <GuidedScene label="An objective line sweeps across the feasible triangle"
+      draw={(context, width, height) => drawCornerOptimisation(context, width, height, SIDE_CAMERA, setup)}
+      readings={[[ 'Objective', setup.a + 'x + 2y'], ['Current score', (max * progress).toFixed(2)], ['Maximum', max]]} />;
+  }} note="The gold line follows equal scores. Green marks the last contact when the maximum is reached." />;
 }
 
 function CornersLab({lab}) {
@@ -8904,8 +8418,8 @@ function CornersLab({lab}) {
       <div className="lens-inquiry"><h2>Move the line past the feasible region</h2>
         <p>Sweep the score line to 100% to reach its last contact. Make the two objective coefficients equal and try again.</p></div>
       <div className="lens-grid"><div>
-        <CalculusScene label="Rotatable feasible triangle with a sliding objective line"
-          draw={(ctx,width,height,view)=>drawCornerOptimisation(ctx,width,height,view,setup)} />
+        <GuidedScene label="Feasible triangle with a sliding objective line"
+          draw={(ctx,width,height)=>drawCornerOptimisation(ctx,width,height,SIDE_CAMERA,setup)} readings={[]} />
         <p className="lens-optics-note">Blue shading shows feasible points. The dashed gold line joins points with the displayed score.</p>
       </div><aside className="lens-controls" aria-label="Linear optimisation controls">
         <div className="lens-controls-header"><h2>Constraints and objective</h2><button type="button" onClick={()=>update(cornersStart)}>Reset</button></div>
@@ -8929,36 +8443,52 @@ function conditionalCounts({wanted,given}) {
   return {hits,ratio:given.length?hits.length/given.length:null};
 }
 
-function drawOutcomeBoard(context,width,height,view,{wanted,given},mode='conditional') {
-  const plot=mathPlane(context,width,height,view,4.4,3.3);
-  const edges=[[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1]];
-  const sides=[[0,1,5,4],[0,3,7,4],[1,2,6,5],[4,5,6,7],[0,1,2,3],[3,2,6,7]];
-  for(const [i,face] of dieFaces.entries()){
-    const x=(i%3-1)*2.45-.55,y=(i<3?.6:-1.45);
-    const match=wanted.includes(face),active=mode==='all'||given.includes(face);
-    const color=active?(match&&mode==='matches'?'#78f5af':'#9dcdfa'):'#67748e';
-    const fill=active?(match&&mode==='matches'?'#247756':'#315981'):'#25334d';
-    const points=edges.map(([u,v,w])=>[x+u*1.1,y+v*1.1,w*.6]);
-    for(const side of sides)plot.path(side.map(index=>points[index]),{stroke:color,fill,weight:1.25});
-    plot.label(String(face),[x+.55,y-.32,.3],color);
-  }
+const PROBABILITY_GUIDE = [
+  ['A fair die has six equally likely outcomes', 'All outcomes', 'The board shows every face of the die. Each has the same chance before we learn anything about the roll.'],
+  ['The given event keeps faces 2, 4 and 6', 'Keep the evens', 'The odd faces fade because we know the roll is even. Three equally likely faces remain.'],
+  ['One face in the reduced set is a six', 'Find the match', 'The green tile belongs to both events. There is one matching face out of the three in the reduced set, so the probability is 1/3.'],
+];
+
+function drawOutcomeBoard(context, width, height, setup, filter = 1, highlight = 1) {
+  context.clearRect(0, 0, width, height);
+  dieFaces.forEach((face, index) => {
+    const included = setup.given.includes(face);
+    const matches = included && setup.wanted.includes(face);
+    const x = width * (.26 + index % 3 * .24);
+    const y = height * (.31 + Math.floor(index / 3) * .39) + (included ? 0 : 15 * filter);
+    const size = Math.min(width, height) * .28 * (included ? 1 : 1 - .16 * filter);
+    context.globalAlpha = included ? 1 : 1 - .7 * filter;
+    context.beginPath();
+    context.roundRect(x - size / 2, y - size / 2, size, size, 14);
+    context.fillStyle = '#284b78';
+    context.strokeStyle = '#9cd3ff';
+    context.lineWidth = 2;
+    context.fill();
+    context.stroke();
+    if (matches && highlight > 0) {
+      context.globalAlpha = highlight;
+      context.fillStyle = '#23715f';
+      context.strokeStyle = '#93f6bf';
+      context.fill();
+      context.stroke();
+    }
+    context.globalAlpha = included ? 1 : 1 - .7 * filter;
+    context.fillStyle = '#f3f8ff';
+    context.textAlign = 'center';
+    context.font = '800 34px system-ui';
+    context.fillText(face, x, y + 12);
+  });
+  context.globalAlpha = 1;
 }
 
 function ProbabilityVisual() {
-  const [step,setStep]=useState(0);
-  const phases=['All six outcomes','Keep the even outcomes','Count matches within them'];
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>The given event sets the denominator</h2>
-    <p>Follow P(rolling a six | rolling an even number), one step at a time.</p>
-    <div className="lens-actions interference-screen" role="group" aria-label="Outcome steps">
-      {phases.map((phase,index)=><button type="button" key={phase} aria-pressed={index===step}
-        onClick={()=>setStep(index)}>{phase}</button>)}
-    </div>
-    <GraphFormula formula={['1, 2, 3, 4, 5, 6','B = {2, 4, 6}','P(A | B) = 1/3'][step]} heading={phases[step]}>
-      {['The fair die gives each face the same chance.','Once you know the roll is even, three possible faces remain.',
-        'Only 6 appears in both A and B, so the numerator is one.'][step]}
-    </GraphFormula>
-  </section>;
+  return <GuidedLesson steps={PROBABILITY_GUIDE} renderFrame={({ index, progress }) => {
+    const shown = index === 0 ? { ...probabilityStart, given: dieFaces } : probabilityStart;
+    return <GuidedScene label="Six die faces, with faces outside the given event fading away"
+      draw={(context, width, height) => drawOutcomeBoard(context, width, height, shown, index === 1 ? progress : 1, index === 0 ? .5 * progress : index === 2 ? progress : 0)}
+      readings={index === 0 ? [['Possible faces', '1, 2, 3, 4, 5, 6']]
+        : [['Given an even roll', '2, 4, 6'], ['Possible faces', '3'], ...(index === 2 ? [['P(6 | even)', '1/3']] : [])]} />;
+  }} />;
 }
 
 function ConditionalProbabilityLab({lab}) {
@@ -8977,10 +8507,9 @@ function ConditionalProbabilityLab({lab}) {
       <div className="lens-inquiry"><h2>Build a reduced sample space</h2>
         <p>Keep A as the face 6 and build two different sets for B. Then try excluding 6 and compare the result with the case where B is empty.</p></div>
       <div className="lens-grid"><div>
-        <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-          label="Six rotatable blocks showing the possible die faces and which belong to both events"
-          draw={(ctx,width,height,view)=>drawOutcomeBoard(ctx,width,height,view,setup,'matches')} />
-        <p className="lens-optics-note">Bright blocks belong to B. Green blocks also belong to A. Dark blocks are outside B.</p>
+        <GuidedScene label="Six die faces with shared outcomes highlighted"
+          draw={(ctx,width,height)=>drawOutcomeBoard(ctx,width,height,setup)} readings={[]} />
+        <p className="lens-optics-note">Bright tiles belong to B. Green tiles also belong to A. Faded tiles are outside B.</p>
       </div><aside className="lens-controls" aria-label="Event controls">
         <div className="lens-controls-header"><h2>Toggle faces in each event</h2><button type="button" onClick={()=>update(probabilityStart)}>Reset</button></div>
         {[['wanted','A · Event of interest'],['given','B · Given event']].map(([key,label])=>
@@ -9024,7 +8553,7 @@ function buildExceptionTrace(input,divisor) {
     :[{key:'try',description:'Evaluate int(text) / divisor.'},{key:'else',description:'The calculation succeeds. Result: '+quotient+'.'},{key:'finally',description:'Close the simulated input resource.'}];
 }
 
-function drawExceptionTrace(context,width,height,view,trace,step) {
+function drawExceptionTrace(context,width,height,view,trace,step,position = 0) {
   const plot=mathPlane(context,width,height,view,4.5,3.1);
   const lit=new Set(trace.slice(0,step+1).map(item=>item.key));
   for(const [from,to] of [[0,1],[0,2],[1,3],[2,3]]){
@@ -9035,22 +8564,28 @@ function drawExceptionTrace(context,width,height,view,trace,step) {
   for(const tile of traceBlocks)drawRaisedTile(plot,{...tile,width:1.65,active:lit.has(tile.key)});
   if(step>=0){
     const current=traceBlocks.find(item=>item.key===trace[step].key);
-    plot.point([current.x+.82,current.y+1.19,.55],'#ffd293',5.7);
+    const next = traceBlocks.find(item => item.key === trace[step + 1]?.key) ?? current;
+    plot.point([current.x + .82 + (next.x - current.x) * position, current.y + 1.08 + (next.y - current.y) * position, .55], '#ffd293', 5.7);
   }
 }
 
+const EXCEPTION_GUIDE = [
+  ['A successful calculation reaches else', 'Success', 'Python converts 42, divides it by 2 and reaches else. Finally closes the simulated input resource.'],
+  ['A matching handler receives the exception', 'Invalid text', 'The word pear cannot be converted to an integer. A ValueError sends control to except, then finally.'],
+  ['Division by zero takes the handler path', 'Zero divisor', 'The text converts successfully. Dividing by zero raises ZeroDivisionError, which is handled before finally runs.'],
+];
+const EXCEPTION_INPUTS = [['42', 2], ['pear', 2], ['42', 0]];
+
 function ExceptionVisual() {
-  const [error,choose]=useState(false);
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>Both paths reach cleanup</h2>
-    <p>The try block runs first. The next block depends on the result of the calculation.</p>
-    <div className="lens-actions interference-screen"><button type="button" aria-pressed={error} onClick={()=>choose(value=>!value)}>
-      {error?'Show a successful calculation':'Show a handled exception'}</button></div>
-    <GraphFormula formula={error?'try → except → finally':'try → else → finally'}
-      heading={error?'A matching handler catches the exception':'The calculation finishes normally'}>
-      {error?'Python skips the rest of try, enters the matching handler and then runs cleanup.':'Python executes else after try completes without an exception. Cleanup runs on exit.'}
-    </GraphFormula>
-  </section>;
+  return <GuidedLesson steps={EXCEPTION_GUIDE} renderFrame={({ index, progress }) => {
+    const [input, divisor] = EXCEPTION_INPUTS[index];
+    const trace = buildExceptionTrace(input, divisor);
+    const position = progress * (trace.length - 1);
+    const step = Math.floor(position);
+    return <GuidedScene label="Execution follows the highlighted route through a Python try statement"
+      draw={(context, width, height) => drawExceptionTrace(context, width, height, SIDE_CAMERA, trace, step, position - step)}
+      readings={[[ 'Expression', 'int("' + input + '") / ' + divisor], ['Current block', trace[step].key], ['Action', trace[step].description]]} />;
+  }} note="The gold marker follows the active route. Green marks the blocks that have run." />;
 }
 
 function ExceptionTraceLab({lab}) {
@@ -9069,9 +8604,8 @@ function ExceptionTraceLab({lab}) {
       <div className="lens-inquiry"><h2>Walk the program one block at a time</h2>
         <p>Try an integer, a word and then a zero divisor. Compare the route and the state of the resource.</p></div>
       <div className="lens-grid"><div>
-        <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-          label="Rotatable Python control-flow board showing the active path"
-          draw={(ctx,width,height,view)=>drawExceptionTrace(ctx,width,height,view,trace,step)} />
+        <GuidedScene label="Python control-flow board showing the active path"
+          draw={(ctx,width,height)=>drawExceptionTrace(ctx,width,height,SIDE_CAMERA,trace,step)} readings={[]} />
         <p className="lens-optics-note">Green marks blocks that ran. Gold marks the current block.</p>
       </div><aside className="lens-controls" aria-label="Python inputs and trace controls">
         <div className="lens-controls-header"><h2>Calculation inputs</h2><button type="button" onClick={()=>setStep(-1)}>Restart trace</button></div>
@@ -9105,37 +8639,45 @@ function fileTransition(state,action,value='') {
   return state;
 }
 
-function drawTextFile(context,width,height,view,model) {
+function drawTextFile(context,width,height,view,model,{ cursorSlot, textOpacity = 1 } = {}) {
   const plot=mathPlane(context,width,height,view,4.35,2.8);
   const characters=Array.from(model.contents);
   const offset=Math.max(0,characters.length-12);
   for(let i=0;i<12;i++){
     const x=(i%6-3)*1.17,y=i<6?.3:-1.05;
     const index=i+offset;
+    context.globalAlpha = characters[index] !== undefined ? textOpacity : 1;
     drawRaisedTile(plot,{x,y,width:1.03,height:1,label:characters[index]??'·',active:characters[index]!==undefined});
+    context.globalAlpha = 1;
     plot.label(String(index),[x+.515,y-.29,.22]);
   }
-  const position=Array.from(model.contents.slice(0,model.cursor)).length-offset;
+  const position = cursorSlot ?? (Array.from(model.contents.slice(0, model.cursor)).length - offset);
   if(model.mode&&position>=0){
     const i=Math.min(position,11),x=(i%6-3)*1.17+(position>11?1.03:0),y=i<6?.3:-1.05;
     plot.path([[x,y-.05,.45],[x,y+1.14,.45]],{stroke:'#ffd08c',weight:2.7});
   }
 }
 
+const FILE_MODE_GUIDE = [
+  ['Read keeps the original contents', 'Read · r', 'Start at the beginning and follow the cursor as it reads A|B. The original text stays in the file.', 'r'],
+  ['Write clears the old contents on open', 'Write · w', 'As the simulated file opens in w mode, the existing text disappears and the cursor starts at zero.', 'w'],
+  ['Append writes after the original text', 'Append · a', 'The cursor starts after A|B. Two new characters, |C, appear one by one at the end.', 'a'],
+];
+
 function FileModeVisual() {
-  const [index,choose]=useState(0);
-  const titles=['Read · r','Write · w','Append · a'];
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>The mode acts as soon as you open the file</h2>
-    <p>Start with a file containing A|B and inspect the result of opening it in each mode.</p>
-    <div className="lens-actions interference-screen" role="group" aria-label="File modes">
-      {titles.map((title,i)=><button type="button" key={title} aria-pressed={index===i} onClick={()=>choose(i)}>{title}</button>)}
-    </div>
-    <GraphFormula formula={['▏A|B','▏ · · ·','A|B▏'][index]} heading={titles[index]}>
-      {['Read starts at the beginning and keeps the original contents.','Write clears the file immediately and starts at position zero.',
-        'Append keeps the original contents and adds new text at the end.'][index]}
-    </GraphFormula>
-  </section>;
+  return <GuidedLesson steps={FILE_MODE_GUIDE} renderFrame={({ index, progress }) => {
+    const mode = FILE_MODE_GUIDE[index][3];
+    const opened = fileTransition(fileInitial, 'open', mode);
+    const reading = mode === 'r';
+    const writing = mode === 'w';
+    const model = reading ? opened : writing ? (progress < 1 ? { ...opened, contents: fileInitial.contents } : opened)
+      : fileTransition(opened, 'write', '|C'.slice(0, Math.floor(progress * 2)));
+    const cursorSlot = reading ? opened.contents.length * progress : writing ? undefined : opened.contents.length + progress * 2;
+    return <GuidedScene label="Simulated file buffer with text and a moving cursor"
+      draw={(context, width, height) => drawTextFile(context, width, height, SIDE_CAMERA, model,
+        { cursorSlot, textOpacity: writing ? 1 - progress : 1 })}
+      readings={[[ 'Mode', mode], ['Contents', model.contents || 'Empty'], ['Cursor position', reading ? Math.round(cursorSlot) : model.cursor]]} />;
+  }} note="The gold line marks the file cursor. The simulator uses a fresh copy of A|B at the start of each mode." />;
 }
 
 function FileModesLab({lab}) {
@@ -9152,9 +8694,8 @@ function FileModesLab({lab}) {
       <div className="lens-inquiry"><h2>Open the same file in two different modes</h2>
         <p>Open in append mode and write new text. Close it and reopen in write mode. Watch what happens before you write again.</p></div>
       <div className="lens-grid"><div>
-        <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-          label="Rotatable file buffer with a character cursor"
-          draw={(ctx,width,height,view)=>drawTextFile(ctx,width,height,view,model)} />
+        <GuidedScene label="File buffer with a character cursor"
+          draw={(ctx,width,height)=>drawTextFile(ctx,width,height,SIDE_CAMERA,model)} readings={[]} />
         <p className="lens-optics-note">The gold cursor indicates the next character position. The model shows the final 12 character slots when the file grows.</p>
       </div><aside className="lens-controls" aria-label="File operations">
         <div className="lens-controls-header"><h2>Simulated file</h2><button type="button" onClick={()=>update(fileInitial)}>Reset</button></div>
@@ -9188,30 +8729,32 @@ function stackAction({items},action,value) {
   return action==='pop'?{items:items.slice(0,-1),message:'Popped '+top+'.'}:{items,message:'Top is '+top+'. The stack stays the same.'};
 }
 
-function drawStack(context,width,height,view,items) {
+function drawStack(context,width,height,view,items,topOffset = 0) {
   const plot=mathPlane(context,width,height,view,4,3.9);
   plot.path([[-1.55,-3.2,-.55],[1.55,-3.2,-.55],[1.55,-3.2,1],[-1.55,-3.2,1]],{stroke:'#688ab1',fill:'#233852'});
   plot.label('Bottom',[0,-3.55,.5]);
   for(const [i,label] of items.entries()){
-    drawRaisedTile(plot,{x:-1.17,y:-3.08+i*.95,width:2.34,height:.78,label,active:i===items.length-1});
+    drawRaisedTile(plot,{x:-1.17,y:-3.08+i*.95+(i===items.length-1?topOffset:0),width:2.34,height:.78,label,active:i===items.length-1});
   }
-  if(items.length)plot.label('Top',[1.92,-2.7+(items.length-1)*.95,.45],'#ffd296');
+  if(items.length)plot.label('Top',[1.92,-2.7+(items.length-1)*.95+topOffset,.45],'#ffd296');
 }
 
+const STACK_GUIDE = [
+  ['The newest block sits on top', 'Build the stack', 'B settles above A. B is the newest item and would be the first removed.'],
+  ['Push adds C at the top', 'Push C', 'C drops onto the stack above B. C becomes the new top.'],
+  ['Pop removes the same block first', 'Pop C', 'C lifts away from the top. B is now at the top again.'],
+];
+
 function StackVisual() {
-  const [step,choose]=useState(0);
-  const phases=['Start with A and B','Push C','Pop the top'];
-  const examples=[['A','B'],['A','B','C'],['A','B']];
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>The newest item leaves first</h2>
-    <p>Follow a push and a pop. Both operations act at the same end of the stack.</p>
-    <div className="lens-actions interference-screen" role="group" aria-label="Stack example steps">
-      {phases.map((phase,i)=><button key={phase} type="button" aria-pressed={i===step} onClick={()=>choose(i)}>{phase}</button>)}
-    </div>
-    <GraphFormula formula={'Bottom ['+examples[step].join(', ')+'] Top'} heading={phases[step]}>
-      {['B arrived after A, so B sits on top.','C goes above B and becomes the new top.','C leaves first. B becomes the top again.'][step]}
-    </GraphFormula>
-  </section>;
+  return <GuidedLesson steps={STACK_GUIDE} renderFrame={({ index, progress }) => {
+    const pushed = stackAction(stackStart, 'push', 'C').items;
+    const items = index === 0 ? stackStart.items : index === 2 && progress === 1 ? pushed.slice(0, -1) : pushed;
+    const topOffset = index === 2 ? 2 * progress : 2 * (1 - progress);
+    return <GuidedScene label="Lettered blocks move onto and off the top of a stack"
+      draw={(context, width, height) => drawStack(context, width, height, SIDE_CAMERA, items, index === 2 && progress === 1 ? 0 : topOffset)}
+      readings={[[ 'Bottom to top', (index === 1 && progress < 1 ? stackStart.items : items).join(' → ')],
+        ['Operation', ['Setup', 'Push', 'Pop'][index]]]} />;
+  }} />;
 }
 
 function StackLab({lab}) {
@@ -9229,9 +8772,8 @@ function StackLab({lab}) {
       <div className="lens-inquiry"><h2>Build a stack and predict the removal order</h2>
         <p>Push two items, peek once and then pop until the stack is empty. Try one more pop to see underflow.</p></div>
       <div className="lens-grid"><div>
-        <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-          label="Rotatable stack of labelled blocks with the latest item on top"
-          draw={(ctx,width,height,view)=>drawStack(ctx,width,height,view,items)} />
+        <GuidedScene label="Stack of labelled blocks with the latest item on top"
+          draw={(ctx,width,height)=>drawStack(ctx,width,height,SIDE_CAMERA,items)} readings={[]} />
         <p className="lens-optics-note">The green block is the one that a pop will remove.</p>
       </div><aside className="lens-controls" aria-label="Stack operations">
         <div className="lens-controls-header"><h2>Stack operations</h2><button type="button" onClick={()=>{update(stackStart);setItem('C');}}>Reset</button></div>
@@ -9262,33 +8804,41 @@ function queueAction(state,action,value) {
     {...state,message:'Next to be served: '+first+'.'};
 }
 
-function drawQueue(context,width,height,view,state) {
+function drawQueue(context,width,height,view,state,phase = -1,progress = 1) {
   const plot=mathPlane(context,width,height,view,5,2.8);
   plot.path([[-4.15,-.8,-.35],[4.15,-.8,-.35],[4.15,-.8,.85],[-4.15,-.8,.85]],{stroke:'#688ab1',fill:'#233852'});
   plot.label('Front · service',[-3.35,-1.3,.5],'#ffcf9b');
   plot.label('Rear · arrivals',[3.35,-1.3,.5],'#d5e6fd');
   for(let i=0;i<queueLimit;i++){
-    drawRaisedTile(plot,{x:-4+i*1.36,y:-.4,width:1.2,height:1,label:state.items[i]??'·',active:i===0&&state.items.length>0});
+    drawRaisedTile(plot,{x:-4+i*1.36,y:-.4,width:1.2,height:1,label:'·'});
+  }
+  const leaving = phase === 2 && progress < 1;
+  for (const [index, label] of state.items.entries()) {
+    const arriving = (phase === 0 && index === 1) || (phase === 1 && index === 2);
+    const x = -4 + index * 1.36 + (arriving ? 2.7 * (1 - progress) : leaving ? (index === 0 ? 3.3 : -1.36) * progress : 0);
+    const y = -.4 + (leaving && index === 0 ? 1.6 * progress : 0);
+    drawRaisedTile(plot,{x,y,width:1.2,height:1,label,active:index===0});
   }
   const last=state.completed.at(-1);
   if(last!==undefined)drawRaisedTile(plot,{x:-.7,y:1.2,width:1.4,height:.8,label:last,active:true});
   if(last!==undefined)plot.label('Last served',[0,2.35,.4],'#a2ffd1');
 }
 
+const QUEUE_GUIDE = [
+  ['The first arrival waits at the front', 'Two requests', 'A is already at the service end. B joins behind A.'],
+  ['A new request goes to the rear', 'Enqueue C', 'C moves into the next free slot behind B. A stays at the front.'],
+  ['The front request is served first', 'Dequeue A', 'A leaves from the service end. B and C move forward, so B is now next.'],
+];
+
 function QueueVisual() {
-  const [step,choose]=useState(0);
-  const phases=['Two requests waiting','C joins','One request served'];
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>Arrivals and departures use opposite ends</h2>
-    <p>Follow three requests through a first-in, first-out queue.</p>
-    <div className="lens-actions interference-screen" role="group" aria-label="Queue example steps">
-      {phases.map((phase,i)=><button key={phase} type="button" aria-pressed={i===step} onClick={()=>choose(i)}>{phase}</button>)}
-    </div>
-    <GraphFormula formula={['Front [A, B] Rear','Front [A, B, C] Rear','Front [B, C] Rear'][step]} heading={phases[step]}>
-      {['A arrived first and waits at the front.','C enters at the rear. A stays next in line.',
-        'A leaves through the front. B becomes the next request.'][step]}
-    </GraphFormula>
-  </section>;
+  return <GuidedLesson steps={QUEUE_GUIDE} renderFrame={({ index, progress }) => {
+    const queued = queueAction(queueInitial, 'enqueue', 'C');
+    const served = queueAction(queued, 'dequeue');
+    const state = index === 2 && progress === 1 ? served : index > 0 ? queued : queueInitial;
+    return <GuidedScene label="Requests enter at the rear and leave from the front of the queue"
+      draw={(context, width, height) => drawQueue(context, width, height, SIDE_CAMERA, state, index, progress)}
+      readings={[[ 'Front', state.items[0]], ['Waiting', state.items.join(' → ')], ['Last served', state.completed.at(-1) || 'None']]} />;
+  }} />;
 }
 
 function QueueLab({lab}) {
@@ -9296,7 +8846,7 @@ function QueueLab({lab}) {
   const [item,setItem]=useState('C');
   const act=action=>update(current=>queueAction(current,action,item.trim()));
   return <TopicLabShell lab={lab} category="Queue"
-    intro="Send requests to the rear of a 3D queue and compare their arrival and service order."
+    intro="Send requests to the rear and compare their arrival and service order."
     summary={<><h2>A queue follows first in, first out</h2><ul>
       <li>Enqueue adds to the rear. Dequeue removes from the front.</li>
       <li>Peek reads the front item while leaving it in place.</li>
@@ -9305,9 +8855,8 @@ function QueueLab({lab}) {
       <div className="lens-inquiry"><h2>Serve requests in arrival order</h2>
         <p>Add two requests, peek at the front, then serve the first three. Try adding another request after serving one and see where it goes.</p></div>
       <div className="lens-grid"><div>
-        <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-          label="Rotatable row of queue slots with the front and last served request marked"
-          draw={(ctx,width,height,view)=>drawQueue(ctx,width,height,view,state)} />
+        <GuidedScene label="Queue slots with the front and last served request marked"
+          draw={(ctx,width,height)=>drawQueue(ctx,width,height,SIDE_CAMERA,state)} readings={[]} />
         <p className="lens-optics-note">The green block in the row is next to be served. The detached block is the most recently served request.</p>
       </div><aside className="lens-controls" aria-label="Queue operations">
         <div className="lens-controls-header"><h2>Requests</h2><button type="button" onClick={()=>{update(queueInitial);setItem('C');}}>Reset</button></div>
@@ -9340,33 +8889,40 @@ function bubbleFirstPass(values) {
   return steps;
 }
 
-function drawBubble(context,width,height,view,values,step,finished) {
+function drawBubble(context,width,height,view,values,step,finished,progress = 0) {
   const plot=mathPlane(context,width,height,view,4.7,4.05);
   plot.path([[-4,-2.5,.05],[4,-2.5,.05]],{stroke:'#7e9ebd'});
   for(const [i,value] of values.entries()){
-    const x=(i-2.5)*1.25-.44;
+    const center = (values.length - 1) / 2;
+    const direction = step?.swapped && !finished ? i === step.left ? 1 : i === step.left + 1 ? -1 : 0 : 0;
+    const slotX = (i - center) * 1.25 - .44;
+    const x = slotX + 1.25 * direction * progress;
     const h=.65+value*.42;
-    drawRaisedTile(plot,{x,y:-2.5,width:.89,height:h,label:String(value),active:finished?i===values.length-1:step&&(i===step.left||i===step.left+1)});
-    plot.label(String(i),[x+.445,-2.93,.4]);
+    const lift = direction === 1 ? .62 * Math.sin(Math.PI * progress) : 0;
+    drawRaisedTile(plot,{x,y:-2.5+lift,width:.89,height:h,label:String(value),active:finished?i===values.length-1:step&&(i===step.left||i===step.left+1)});
+    plot.label(String(i),[slotX+.445,-2.93,.4]);
   }
-  if(step&&!finished)plot.label('Compare',[(step.left-2)*1.25,2.64,.4],'#ffd495');
-  if(finished)plot.label('Maximum',[(values.length-1-2.5)*1.25,2.64,.4],'#a2ffd1');
+  if(step&&!finished)plot.label('Compare',[(step.left + .5 - (values.length - 1) / 2) * 1.25,2.64,.4],'#ffd495');
+  if(finished)plot.label('Maximum',[(values.length - 1) / 2 * 1.25,2.64,.4],'#a2ffd1');
 }
 
+const BUBBLE_GUIDE = [
+  ['Swap 4 and 1', 'First comparison', 'Compare the first two bars. Because 4 is greater than 1, the bars trade positions.'],
+  ['Swap 4 and 3', 'Second comparison', 'The bar for 4 now meets 3. The larger bar moves right again and ends the pass in the last slot.'],
+];
+
 function BubbleVisual() {
-  const [step,choose]=useState(0);
-  const phases=['Start','Compare 4 and 1','Compare 4 and 3'];
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>One pass moves the largest value to the end</h2>
-    <p>Start with [4, 1, 3] and walk through the two adjacent comparisons.</p>
-    <div className="lens-actions interference-screen" role="group" aria-label="Bubble sort example">
-      {phases.map((phase,i)=><button type="button" key={phase} aria-pressed={i===step} onClick={()=>choose(i)}>{phase}</button>)}
-    </div>
-    <GraphFormula formula={['[4, 1, 3]','[1, 4, 3]','[1, 3, 4]'][step]} heading={phases[step]}>
-      {['The first pass compares neighbouring items from left to right.','The larger value moves one position to the right.',
-        'The larger value moves right again and reaches its final position.'][step]}
-    </GraphFormula>
-  </section>;
+  const input = [4, 1, 3];
+  const steps = bubbleFirstPass(input);
+  return <GuidedLesson steps={BUBBLE_GUIDE} renderFrame={({ index, progress }) => {
+    const step = steps[index];
+    const before = index === 0 ? input : steps[index - 1].after;
+    const finished = index === steps.length - 1 && progress === 1;
+    return <GuidedScene label="Two neighbouring bars trade positions during a pass of bubble sort"
+      draw={(context, width, height) => drawBubble(context, width, height, SIDE_CAMERA,
+        finished ? step.after : before, step, finished, progress)}
+      readings={[[ 'Compared pair', step.pair.join(' and ')], ['Current list', (progress === 1 ? step.after : before).join(', ')]]} />;
+  }} note="One pass places the largest value at the end. More passes may be needed to sort the earlier positions." />;
 }
 
 function BubbleSortLab({lab}) {
@@ -9386,9 +8942,8 @@ function BubbleSortLab({lab}) {
       <div className="lens-inquiry"><h2>Watch each comparison move a value</h2>
         <p>Build a list with its largest number first, then put that number last and compare the total swaps.</p></div>
       <div className="lens-grid"><div>
-        <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-          label="Rotatable bars showing the next adjacent comparison in bubble sort"
-          draw={(ctx,width,height,view)=>drawBubble(ctx,width,height,view,values,next,!next)} />
+        <GuidedScene label="Bars showing the next adjacent comparison in bubble sort"
+          draw={(ctx,width,height)=>drawBubble(ctx,width,height,SIDE_CAMERA,values,next,!next)} readings={[]} />
         <p className="lens-optics-note">Green highlights the next pair. At the end of the pass, it marks the maximum.</p>
       </div><aside className="lens-controls" aria-label="Bubble sort controls">
         <div className="lens-controls-header"><h2>First pass</h2><button type="button" onClick={()=>{setInput(bubbleInitial);stepForward(0);}}>Reset</button></div>
@@ -9427,33 +8982,37 @@ function searchDecisions(values,target) {
   return history;
 }
 
-function drawSearchBoard(context,width,height,view,values,probe,result) {
+function drawSearchBoard(context,width,height,view,values,probe,result,cursor=probe?.mid??result) {
   const plot=mathPlane(context,width,height,view,4.7,2.7);
   plot.path([[-4,-.55,.15],[4,-.55,.15]],{stroke:'#7396b9'});
   for(const [i,value] of values.entries()){
-    const x=(i-3)*1.14-.5;
+    const x=(i-(values.length-1)/2)*1.14-.5;
     const inRange=probe&&i>=probe.low&&i<=probe.high;
     drawRaisedTile(plot,{x,y:-.4,width:1,height:1.13,label:String(value),active:Boolean(inRange)});
     plot.label(String(i),[x+.5,-.8,.42]);
-    if(i===(probe?.mid??result))plot.point([x+.5,1.1,.48],'#ffd291',5);
   }
+  if (probe || result >= 0) plot.point([(cursor - (values.length - 1) / 2) * 1.14, 1.1, .48], '#ffd291', 5);
   if(!probe&&result<0)plot.label('Interval is empty',[0,1.5,.2],'#ffd291');
 }
 
+const SEARCH_EXAMPLE = [2, 4, 6, 8, 10];
+const SEARCH_GUIDE = [
+  ['The midpoint is too large', 'Compare with 6', 'Look for 4. The gold marker finds the middle value 6. Since 4 is smaller, the search continues to the left.'],
+  ['The remaining midpoint is too small', 'Compare with 2', 'Only 2 and 4 are still candidates. The new midpoint is 2, so the search moves right within the smaller interval.'],
+  ['The midpoint matches the target', 'Find 4', 'The remaining interval contains one value. Its midpoint is 4, at zero-based index 1.'],
+];
+
 function SearchVisual() {
-  const [step,choose]=useState(0);
-  const stages=['Compare with the middle','Discard the upper half','Find the target'];
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>Sorted order makes half the list unnecessary</h2>
-    <p>Find 4 in the list [2, 4, 6, 8, 10].</p>
-    <div className="lens-actions interference-screen" role="group" aria-label="Binary search example">
-      {stages.map((stage,i)=><button key={stage} type="button" aria-pressed={i===step} onClick={()=>choose(i)}>{stage}</button>)}
-    </div>
-    <GraphFormula formula={['[2, 4, 6, 8, 10]','[2, 4]','4 at index 1'][step]} heading={stages[step]}>
-      {['The middle value is 6. The target 4 is smaller.','The positions after 6 hold only larger values, so keep the lower interval.',
-        'After comparing with 2, only the index holding 4 remains.'][step]}
-    </GraphFormula>
-  </section>;
+  const steps = searchDecisions(SEARCH_EXAMPLE, 4);
+  return <GuidedLesson steps={SEARCH_GUIDE} renderFrame={({ index, progress }) => {
+    const step = steps[index];
+    const prior = steps[index - 1]?.mid ?? -.7;
+    const cursor = prior + (step.mid - prior) * progress;
+    return <GuidedScene label="A midpoint marker moves through a shrinking binary search interval"
+      draw={(context, width, height) => drawSearchBoard(context, width, height, SIDE_CAMERA, SEARCH_EXAMPLE, step, -1, cursor)}
+      readings={[[ 'Target', 4], ['Active values', SEARCH_EXAMPLE.slice(step.low, step.high + 1).join(', ')],
+        ['Midpoint value', step.value]]} />;
+  }} note="Green shows the current interval. The gold marker points to the midpoint being compared." />;
 }
 
 function BinarySearchLab({lab}) {
@@ -9478,9 +9037,8 @@ function BinarySearchLab({lab}) {
       <div className="lens-inquiry"><h2>Use the same target on two lists</h2>
         <p>Try a match and an absent value. Then shift the entire sorted list and see whether the number of comparisons changes.</p></div>
       <div className="lens-grid"><div>
-        <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-          label="Rotatable binary search list with the remaining interval and its midpoint marked"
-          draw={(ctx,width,height,view)=>drawSearchBoard(ctx,width,height,view,values,next,result)} />
+        <GuidedScene label="Binary search list with its active interval and midpoint marked"
+          draw={(ctx,width,height)=>drawSearchBoard(ctx,width,height,SIDE_CAMERA,values,next,result)} readings={[]} />
         <p className="lens-optics-note">Green marks the remaining interval. Gold marks the next midpoint or the resulting match.</p>
       </div><aside className="lens-controls" aria-label="Search controls">
         <div className="lens-controls-header"><h2>Search settings</h2><button type="button" onClick={()=>{setTarget(13);setOffset(0);setCompleted(0);}}>Reset</button></div>
@@ -9511,28 +9069,31 @@ function dataBench({field,offset,visits,house}) {
   return {rows,values,bars:labels.map(label=>[label,values.filter(value=>value===label).length]),mean:null};
 }
 
-function drawDataBench(context,width,height,view,bars) {
+function drawDataBench(context,width,height,view,bars,progress = 1) {
   const plot=mathPlane(context,width,height,view,4.4,3.7);
   for(const [i,[label,value]] of bars.entries()){
     const x=(i-(bars.length-1)/2)*1.65-.58;
-    drawRaisedTile(plot,{x,y:-2.55,width:1.16,height:.55+value*.4,label:String(value),active:true});
+    const barHeight = value * progress * .45;
+    if (barHeight > 0) drawRaisedTile(plot,{x,y:-2.55,width:1.16,height:barHeight,label:'',active:true});
+    plot.label(String(value), [x+.58,-2.33+barHeight,.4], '#b4fff0');
     plot.label(label,[x+.58,-2.98,.4]);
   }
 }
 
+const DATA_TYPE_GUIDE = [
+  ['Counts measure an amount', 'Visit counts', 'Each bar grows to the visit count for one visitor. The height difference between four and eight visits is meaningful.'],
+  ['Club names group records', 'Club labels', 'Records with the same club label contribute to the same bar. Blue has three members and Gold has one.'],
+  ['IDs identify records', 'Student IDs', 'Add 100 to each ID. The labels on the chart change, while the one-record height of each bar stays fixed.'],
+];
+
 function DataTypesVisual() {
-  const [field,setField]=useState('visits');
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>Digits can label something or measure it</h2>
-    <p>Compare three columns describing the same group of library visitors.</p>
-    <div className="lens-actions interference-screen" role="group" aria-label="Data field examples">
-      {Object.entries(typeLabels).map(([key,label])=><button key={key} type="button" aria-pressed={key===field} onClick={()=>setField(key)}>{label}</button>)}
-    </div>
-    <GraphFormula formula={{visits:'4, 5, 6, 8',house:'Blue, Gold, Blue, Blue',id:'101, 102, 103, 104'}[field]} heading={typeLabels[field]}>
-      {{visits:'The difference between eight and four visits is meaningful.',house:'Count occurrences of each label to compare the clubs.',
-        id:'Adding 100 to every ID changes the names used to identify the records. It changes none of their measurements.'}[field]}
-    </GraphFormula>
-  </section>;
+  return <GuidedLesson steps={DATA_TYPE_GUIDE} renderFrame={({ index, progress }) => {
+    const field = ['visits', 'house', 'id'][index];
+    const { bars, mean } = dataBench({ ...dataBenchStart, field, offset: index === 2 ? Math.round(100 * progress) : 0 });
+    return <GuidedScene label="Bars compare measurements and counts of category and identifier labels"
+      draw={(context, width, height) => drawDataBench(context, width, height, SIDE_CAMERA, bars, index === 2 ? 1 : progress)}
+      readings={[[ 'Column', typeLabels[field]], ['Summary', mean === null ? bars.map(([name, count]) => name + ' · ' + count).join(', ') : 'Mean ' + mean.toFixed(2)]]} />;
+  }} />;
 }
 
 function DataTypesLab({lab}) {
@@ -9549,9 +9110,8 @@ function DataTypesLab({lab}) {
       <div className="lens-inquiry"><h2>Change a value in each kind of column</h2>
         <p>Shift all the IDs, change the last club and change the last visit count. Watch what each operation does to its graph.</p></div>
       <div className="lens-grid"><div>
-        <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-          label="3D bars for the selected dataset field"
-          draw={(ctx,width,height,view)=>drawDataBench(ctx,width,height,view,bars)} />
+        <GuidedScene label="Bars for the selected dataset field"
+          draw={(ctx,width,height)=>drawDataBench(ctx,width,height,SIDE_CAMERA,bars)} readings={[]} />
         <p className="lens-optics-note">{mean===null?'Bar labels are categories or IDs. Heights count records.':'Each bar is a row. Its height encodes the visitor’s visit count.'}</p>
       </div><aside className="lens-controls" aria-label="Data editing controls">
         <div className="lens-controls-header"><h2>Fields and values</h2><button type="button" onClick={()=>update(dataBenchStart)}>Reset</button></div>
@@ -9583,7 +9143,7 @@ function databaseAction(state,action,id) {
   return {...state,loans:[...state.loans,id],message:'Loan '+(state.loans.length+1)+' added for student '+id+'.'};
 }
 
-function drawDatabase(context,width,height,view,state,id) {
+function drawDatabase(context,width,height,view,state,id,motion) {
   const plot=mathPlane(context,width,height,view,5.15,4.15);
   const studentY=index=>2.1-index*1.02;
   const loanY=index=>2.1-index*.92;
@@ -9591,24 +9151,30 @@ function drawDatabase(context,width,height,view,state,id) {
   plot.label('Loans · foreign key',[2.54,3.3,.4]);
   for(const [i,value] of state.loans.entries()){
     const selected=value===id;
-    plot.path([[1.25,loanY(i)+.31,.55],[-1.25,studentY(state.students.indexOf(value))+.35,.55]],
-      {stroke:selected?'#92ffd1':'#667fa8',weight:selected?2.5:1.15});
+    const source = [1.25, loanY(i) + .31, .55];
+    const target = [-1.25, studentY(state.students.indexOf(value)) + .35, .55];
+    const grow = selected && motion ? (motion.primary ? 0 : motion.progress) : 1;
+    const tip = source.map((coordinate, axis) => coordinate + (target[axis] - coordinate) * grow);
+    plot.path([source, tip], {stroke:selected?'#92ffd1':'#667fa8',weight:selected?2.5:1.15});
+    if (selected && motion && !motion.primary) plot.point(tip, '#ffd393', 5);
   }
+  if (motion?.primary) plot.point([-4 + .1 * motion.progress, studentY(state.students.indexOf(id)) + .35, .55], '#ffd393', 4 + 3 * motion.progress);
   state.students.forEach((value,i)=>drawRaisedTile(plot,{x:-3.85,y:studentY(i),width:2.6,height:.7,label:value+' · '+databaseNames[value],active:value===id}));
   state.loans.forEach((value,i)=>drawRaisedTile(plot,{x:1.25,y:loanY(i),width:2.6,height:.65,label:'L'+(i+1)+' → '+value,active:value===id}));
 }
 
+const DATABASE_GUIDE = [
+  ['The primary key identifies one student row', 'Primary key', 'Ari has student ID 1. Watch for the gold marker on that row. Each student row has its own unique ID.'],
+  ['Two loan rows can reference the same student', 'Foreign key', 'Follow the two paths from L1 and L3. Both loans refer to student ID 1, so both paths land on Ari’s row.'],
+];
+
 function DatabaseVisual() {
-  const [foreign,show]=useState(false);
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>One student can have many loans</h2>
-    <p>Inspect how two tables use the same ID for different jobs.</p>
-    <div className="lens-actions interference-screen"><button type="button" aria-pressed={foreign} onClick={()=>show(value=>!value)}>
-      {foreign?'Inspect the primary key':'Inspect the foreign key'}</button></div>
-    <GraphFormula formula={foreign?'L1 → 1 ← L3':'Student 1 · Ari'} heading={foreign?'Two rows refer to Ari':'One unique student row'}>
-      {foreign?'Each loan has its own loan ID. Its student ID can repeat in multiple loans.':'The student ID is unique in Students. The name alone could be shared.'}
-    </GraphFormula>
-  </section>;
+  return <GuidedLesson steps={DATABASE_GUIDE} renderFrame={({ index, progress }) => (
+    <GuidedScene label="Two loans link to the same student using their foreign keys"
+      draw={(context, width, height) => drawDatabase(context, width, height, SIDE_CAMERA, databaseStart, 1,
+        { primary: index === 0, progress })}
+      readings={[[ 'Primary key', 'Students.StudentID'], ['Matching row', '1 · Ari'], ...(index === 1 ? [['Loans that use ID 1', 'L1, L3']] : [])]} />
+  )} />;
 }
 
 function DatabaseKeysLab({lab}) {
@@ -9625,9 +9191,8 @@ function DatabaseKeysLab({lab}) {
       <div className="lens-inquiry"><h2>Test a missing reference and a duplicate key</h2>
         <p>Try adding a loan for ID 3 before adding that student. Then add student 3 and try the same loan again.</p></div>
       <div className="lens-grid"><div>
-        <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-          label="Rotatable Students and Loans tables with lines between matching keys"
-          draw={(ctx,width,height,view)=>drawDatabase(ctx,width,height,view,state,id)} />
+        <GuidedScene label="Students and Loans tables with lines between matching keys"
+          draw={(ctx,width,height)=>drawDatabase(ctx,width,height,SIDE_CAMERA,state,id)} readings={[]} />
         <p className="lens-optics-note">A line links each loan to its student. Green highlights rows that use the selected student ID.</p>
       </div><aside className="lens-controls" aria-label="Database controls">
         <div className="lens-controls-header"><h2>Insert a row</h2><button type="button" onClick={()=>{update(databaseStart);setID(1);}}>Reset</button></div>
@@ -9654,29 +9219,39 @@ function querySample({selected,minimum,club}) {
     .map(entry=>({...entry,projected:selected.map(index=>entry.row[index])}));
 }
 
-function drawTableBoard(context,width,height,view,{headings,rows,isActive}) {
+function drawTableBoard(context,width,height,view,{headings,rows,isActive,alpha = () => 1}) {
   const plot=mathPlane(context,width,height,view,5.05,4.2);
   const pitch=Math.min(2.22,8.8/headings.length);
   const start=-pitch*headings.length/2;
-  headings.forEach((label,index)=>drawRaisedTile(plot,{x:start+index*pitch,y:2.65,width:pitch-.13,height:.65,label}));
-  rows.forEach((row,r)=>row.forEach((value,c)=>drawRaisedTile(plot,{
-    x:start+c*pitch,y:1.65-r*.93,width:pitch-.13,height:.73,label:String(value??'NULL'),active:isActive(r,c),
-  })));
+  headings.forEach((label, col) => {
+    context.globalAlpha = alpha(-1, col);
+    drawRaisedTile(plot, {x:start+col*pitch,y:2.65,width:pitch-.13,height:.65,label});
+  });
+  rows.forEach((row, r) => row.forEach((value, c) => {
+    context.globalAlpha = alpha(r, c);
+    drawRaisedTile(plot, {x:start+c*pitch,y:1.65-r*.93,width:pitch-.13,height:.73,label:String(value??'NULL'),active:isActive(r,c)});
+  }));
+  context.globalAlpha = 1;
 }
 
+const QUERY_GUIDE = [
+  ['WHERE keeps the rows that qualify', 'Filter rows', 'Rows with a score under 75 fade. Mira and Dev remain because their scores are 81 and 92.'],
+  ['SELECT returns only the name column', 'Select columns', 'Club and Score fade from the result. Score helped choose the rows and the query returns only the names.'],
+];
+
 function QueryVisual() {
-  const [step,show]=useState(0);
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>A filter keeps rows. A selection keeps columns.</h2>
-    <p>Trace a query that requests only names from a table of students.</p>
-    <div className="lens-actions interference-screen" role="group" aria-label="Query clause examples">
-      {['WHERE','SELECT'].map((name,i)=><button type="button" key={name} aria-pressed={i===step} onClick={()=>show(i)}>{name}</button>)}
-    </div>
-    <GraphFormula formula={step?'SELECT Name':'WHERE Score ≥ 75'} heading={step?'Keep only the name column':'Keep the records that qualify'}>
-      {step?'Mira and Dev appear in the result. Score was used to filter without appearing in the output.':
-        'Mira and Dev qualify. Their scores are 81 and 92.'}
-    </GraphFormula>
-  </section>;
+  const rows = querySample({ ...queryStart, selected: [0] });
+  return <GuidedLesson steps={QUERY_GUIDE} renderFrame={({ index, progress }) => {
+    const alpha = (row, col) => {
+      if (row >= 0 && !rows[row].keep) return index === 0 ? 1 - .88 * progress : .12;
+      return index === 1 && col !== 0 ? 1 - .88 * progress : 1;
+    };
+    return <GuidedScene label="Nonmatching rows fade, then unselected columns fade from the query result"
+      draw={(context, width, height) => drawTableBoard(context, width, height, SIDE_CAMERA, {
+        headings: queryFields, rows: queryRows, isActive: (row, col) => rows[row].keep && (index === 0 || col === 0), alpha,
+      })}
+      readings={[['Clause', index === 0 ? 'WHERE Score >= 75' : 'SELECT Name'], ['Matching rows', 'Mira, Dev']]} />;
+  }} />;
 }
 
 function QueryFilterLab({lab}) {
@@ -9696,10 +9271,9 @@ function QueryFilterLab({lab}) {
       <div className="lens-inquiry"><h2>Filter by a score you leave out of the result</h2>
         <p>Hide Score from SELECT and raise the threshold. Then keep the threshold fixed and change the columns.</p></div>
       <div className="lens-grid"><div>
-        <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-          label="Rotatable source table with qualifying cells highlighted"
-          draw={(ctx,width,height,view)=>drawTableBoard(ctx,width,height,view,{headings:queryFields,rows:queryRows,
-            isActive:(row,col)=>rows[row].keep&&selected.includes(col)})} />
+        <GuidedScene label="Source table with qualifying cells highlighted"
+          draw={(ctx,width,height)=>drawTableBoard(ctx,width,height,SIDE_CAMERA,{headings:queryFields,rows:queryRows,
+            isActive:(row,col)=>rows[row].keep&&selected.includes(col)})} readings={[]} />
         <p className="lens-optics-note">Green cells meet both the row filter and the column selection.</p>
       </div><aside className="lens-controls" aria-label="Query controls">
         <div className="lens-controls-header"><h2>Build the query</h2><button type="button" onClick={()=>update(queryStart)}>Reset</button></div>
@@ -9735,7 +9309,7 @@ function topologyRoute({kind,count,switchOnline}) {
   return kind==='mesh'?[0,count-1]:switchOnline?[0,count,count-1]:[];
 }
 
-function drawTopology(context,width,height,view,setup) {
+function drawTopology(context,width,height,view,setup,progress = null) {
   const {count,kind}=setup;
   const plot=mathPlane(context,width,height,view,4.65,4);
   const nodes=Array.from({length:count},(_,i)=>{
@@ -9752,21 +9326,26 @@ function drawTopology(context,width,height,view,setup) {
   nodes.slice(0,kind==='star'?count+1:count).forEach(([x,y,z],i)=>drawRaisedTile(plot,{
     x:x-.48,y:y-.36,z,width:.96,height:.72,label:i===count?'SW':String(i+1),active:route.includes(i),
   }));
+  if (progress !== null && route.length > 1) {
+    const position = progress * (route.length - 1);
+    const segment = Math.min(route.length - 2, Math.floor(position));
+    const from = nodes[route[segment]], to = nodes[route[segment + 1]];
+    plot.point(from.map((coordinate, axis) => coordinate + (to[axis] - coordinate) * (position - segment)), '#ffd28c', 7);
+  }
 }
 
+const TOPOLOGY_GUIDE = [
+  ['A star route goes through the switch', 'Star route', 'Follow the gold message from computer 1 to the central switch, then on to computer 4.'],
+  ['A full mesh can send directly', 'Full mesh route', 'Every pair of computers has a direct link. The message travels from computer 1 to computer 4 in one hop.'],
+];
+
 function TopologyVisual() {
-  const [mesh,change]=useState(false);
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>The wiring determines the route</h2>
-    <p>Compare how a message from computer 1 reaches computer 4.</p>
-    <div className="lens-actions interference-screen"><button type="button" aria-pressed={mesh} onClick={()=>change(value=>!value)}>
-      {mesh?'Trace the star':'Trace the full mesh'}</button></div>
-    <GraphFormula formula={mesh?'Computer 1 → Computer 4':'Computer 1 → Switch → Computer 4'}
-      heading={mesh?'One direct link per pair':'One link per computer'}>
-      {mesh?'A full mesh connects each pair directly. The link count grows rapidly as computers are added.':
-        'Every computer connects to the same switch. The switch forwards traffic between endpoints.'}
-    </GraphFormula>
-  </section>;
+  return <GuidedLesson steps={TOPOLOGY_GUIDE} renderFrame={({ index, progress }) => {
+    const setup = { ...topologyStart, kind: index === 0 ? 'star' : 'mesh' };
+    return <GuidedScene label="A message follows the selected route in a simulated network"
+      draw={(context, width, height) => drawTopology(context, width, height, SIDE_CAMERA, setup, progress)}
+      readings={[[ 'Physical links', topologyLinks(setup).length], ['Route', index === 0 ? '1 → Switch → 4' : '1 → 4']]} />;
+  }} />;
 }
 
 function NetworkTopologyLab({lab}) {
@@ -9784,9 +9363,8 @@ function NetworkTopologyLab({lab}) {
       <div className="lens-inquiry"><h2>Grow the network, then take the simulated switch offline</h2>
         <p>Add computers in each layout and compare link counts. Switch back to the star and see what happens to the highlighted route when its switch is offline.</p></div>
       <div className="lens-grid"><div>
-        <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-          label="Rotatable network showing computer links and the selected route"
-          draw={(ctx,width,height,view)=>drawTopology(ctx,width,height,view,setup)} />
+        <GuidedScene label="Network showing computer links and the selected route"
+          draw={(ctx,width,height)=>drawTopology(ctx,width,height,SIDE_CAMERA,setup)} readings={[]} />
         <p className="lens-optics-note">Green shows the path from computer 1 to the last computer. SW marks the switch.</p>
       </div><aside className="lens-controls" aria-label="Topology controls">
         <div className="lens-controls-header"><h2>Wiring and availability</h2><button type="button" onClick={()=>update(topologyStart)}>Reset</button></div>
@@ -9842,19 +9420,24 @@ function drawDuplex(context,width,height,view,{mode,packets}) {
   }
 }
 
+const TRANSMISSION_GUIDE = [
+  ['Simplex travels in one direction', 'Simplex', 'A sends to B. The channel only supports that direction.'],
+  ['Half-duplex takes turns', 'Half-duplex', 'A sends a message first. After it arrives, B sends a message back over the same channel.'],
+  ['Full-duplex sends both ways at once', 'Full-duplex', 'Both messages are in flight together. Separate lanes make the two simultaneous directions visible.'],
+];
+
 function TransmissionVisual() {
-  const [mode,choose]=useState(0);
-  const labels=['Simplex','Half-duplex','Full-duplex'];
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>Direction and timing define the channel</h2>
-    <p>Compare a broadcast, a push-to-talk radio and a phone conversation.</p>
-    <div className="lens-actions interference-screen" role="group" aria-label="Communication modes">
-      {labels.map((label,i)=><button type="button" key={label} aria-pressed={i===mode} onClick={()=>choose(i)}>{label}</button>)}
-    </div>
-    <GraphFormula formula={['A → B only','A → B or A ← B','A → B and A ← B'][mode]} heading={labels[mode]}>
-      {['A sends and B receives.','Either endpoint can send when the other is quiet.','Both endpoints can send and receive at the same time.'][mode]}
-    </GraphFormula>
-  </section>;
+  return <GuidedLesson steps={TRANSMISSION_GUIDE} renderFrame={({ index, progress }) => {
+    const mode = ['simple', 'half', 'full'][index];
+    const returnLeg = index === 1 && progress >= .5;
+    const phase = (index === 1 ? progress * 2 - Number(returnLeg) : progress) * 3;
+    const directions = index === 2 ? ['AB', 'BA'] : [returnLeg ? 'BA' : 'AB'];
+    const packets = directions.map(direction => ({ direction, phase }));
+    return <GuidedScene label="Packets move between endpoints A and B"
+      draw={(context, width, height) => drawDuplex(context, width, height, SIDE_CAMERA, { mode, packets })}
+      readings={[[ 'Direction in flight', index === 2 ? 'A → B and B → A' : returnLeg ? 'B → A' : 'A → B'],
+        ['Simultaneous directions', packets.length]]} />;
+  }} note="Green travels from A to B. Gold travels from B to A." />;
 }
 
 function TransmissionLab({lab}) {
@@ -9869,9 +9452,8 @@ function TransmissionLab({lab}) {
       <div className="lens-inquiry"><h2>Try sending from both ends</h2>
         <p>Start both ends together in each mode. Advance the channel until the transmissions finish, then try the other direction.</p></div>
       <div className="lens-grid"><div>
-        <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-          label="Rotatable channel showing packets between endpoints A and B"
-          draw={(ctx,width,height,view)=>drawDuplex(ctx,width,height,view,state)} />
+        <GuidedScene label="Channel showing packets between endpoints A and B"
+          draw={(ctx,width,height)=>drawDuplex(ctx,width,height,SIDE_CAMERA,state)} readings={[]} />
         <p className="lens-optics-note">Green travels A to B. Gold travels B to A. In simultaneous mode each direction is drawn on a separate lane.</p>
       </div><aside className="lens-controls" aria-label="Transmission controls">
         <div className="lens-controls-header"><h2>Channel and signals</h2><button type="button" onClick={()=>update(duplexInitial)}>Reset</button></div>
@@ -9902,7 +9484,7 @@ function safeguardState({role,restricted,verify,revision}) {
   return {permitted,stored,visible:permitted?stored:null,integrity:verify?(stored===demoVersions[0]?'Matches':'Changed'):'Unchecked'};
 }
 
-function drawSafeguards(context,width,height,view,setup) {
+function drawSafeguards(context,width,height,view,setup,progress = null) {
   const status=safeguardState(setup);
   const plot=mathPlane(context,width,height,view,4.8,3.35);
   const positions=[[-3.7,.35],[0,.35],[2.9,.35]];
@@ -9917,21 +9499,27 @@ function drawSafeguards(context,width,height,view,setup) {
     drawRaisedTile(plot,{x:-1.01,y:-1.75,width:2,height:.9,label:status.integrity,active:status.integrity==='Matches'});
     plot.label('Compare with approved copy',[0,-2.09,.4]);
   }
+  if (progress !== null) {
+    const point = setup.verify ? [3 - 2.1 * progress, .02 - 1.32 * Math.min(1, 2 * progress), .55]
+      : [-2.68 + progress * (status.permitted ? 4.85 : 1.92), .37, .55];
+    plot.point(point, setup.verify ? '#c9aeff' : '#ffd492', 5.6);
+  }
 }
 
+const SAFEGUARD_GUIDE = [
+  ['Confidentiality checks who may read', 'Visitor request', 'The visitor’s request reaches the permission check and stops. The simulated record is restricted to staff.'],
+  ['An approved reader reaches the file', 'Staff request', 'The staff request passes the check and reaches the school record.'],
+  ['Integrity checks whether the record changed', 'Verify the record', 'The lower path compares the stored record with the approved copy. The check reports a change even though staff can still read it.'],
+];
+
 function SafeguardsVisual() {
-  const [integrity,change]=useState(false);
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>Reading a file and trusting its contents are separate questions</h2>
-    <p>Compare two safeguards for the same fictional school record.</p>
-    <div className="lens-actions interference-screen"><button type="button" aria-pressed={integrity} onClick={()=>change(value=>!value)}>
-      {integrity?'Inspect read access':'Inspect the integrity check'}</button></div>
-    <GraphFormula formula={integrity?'Current ↔ Approved copy':'Reader → Permission → File'}
-      heading={integrity?'Integrity asks whether data changed':'Confidentiality controls who can read'}>
-      {integrity?'The model compares the stored value with a trusted approved copy. A mismatch flags a change for review.':
-        'In this model staff may read a restricted record. Visitors are denied access.'}
-    </GraphFormula>
-  </section>;
+  return <GuidedLesson steps={SAFEGUARD_GUIDE} renderFrame={({ index, progress }) => {
+    const setup = { ...safeguardsStart, role: index === 0 ? 'visitor' : 'staff', verify: index === 2, revision: index === 2 ? 1 : 0 };
+    const status = safeguardState(setup);
+    return <GuidedScene label="A read request meets a permission check and an approved-copy comparison"
+      draw={(context, width, height) => drawSafeguards(context, width, height, SIDE_CAMERA, setup, progress)}
+      readings={[[ 'Read access', status.permitted ? 'Allowed' : 'Denied'], ['Integrity check', status.integrity]]} />;
+  }} />;
 }
 
 function SafeguardsLab({lab}) {
@@ -9948,9 +9536,8 @@ function SafeguardsLab({lab}) {
       <div className="lens-inquiry"><h2>Compare access and verification</h2>
         <p>Switch between staff and visitor. Then choose a sample revised room assignment and compare the permissions result with the verification result.</p></div>
       <div className="lens-grid"><div>
-        <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-          label="Rotatable file permission gate and approved-copy comparison"
-          draw={(ctx,width,height,view)=>drawSafeguards(ctx,width,height,view,setup)} />
+        <GuidedScene label="File permission gate and approved-copy comparison"
+          draw={(ctx,width,height)=>drawSafeguards(ctx,width,height,SIDE_CAMERA,setup)} readings={[]} />
         <p className="lens-optics-note">The upper path models a read request. The lower path compares the simulated file with the approved copy.</p>
       </div><aside className="lens-controls" aria-label="Defensive security controls">
         <div className="lens-controls-header"><h2>Simulated record</h2><button type="button" onClick={()=>update(safeguardsStart)}>Reset</button></div>
@@ -9978,31 +9565,41 @@ function loanTest(counts,version) {
   return {borrowers,expected,actual,passes:expected===actual};
 }
 
-function drawLoanTest(context,width,height,view,{counts,result}) {
+function drawLoanTest(context,width,height,view,{counts,result},progress = 1) {
   const plot=mathPlane(context,width,height,view,4.45,3.85);
   counts.forEach((count,index)=>{
     const x=-3.45+index*2.8;
     drawRaisedTile(plot,{x,y:-1.9,width:1.5,height:.65,label:['Ari','Mira','Dev'][index]});
-    for(let i=0;i<count;i++)drawRaisedTile(plot,{x:x+.15,y:-1.04+i*.73,width:1.2,height:.53,label:'Loan',active:true});
+    for(let i=0;i<count;i++) {
+      const reveal = Math.max(0, Math.min(1, progress * 2.4 - (i + index) * .2));
+      context.globalAlpha = reveal;
+      drawRaisedTile(plot,{x:x+.15,y:-1.04+i*.73+1.1*(1-reveal),width:1.2,height:.53,label:'Loan',active:true});
+      context.globalAlpha = 1;
+    }
   });
   if(result){
     plot.label('Expected '+result.expected,[-1.55,2.7,.45]);
+    context.globalAlpha = Math.max(0, (progress - .6) / .4);
     plot.label('Actual '+result.actual,[1.55,2.7,.45],result.passes?'#a0fed0':'#ffc091');
+    context.globalAlpha = 1;
   }
 }
 
+const PROJECT_TEST_GUIDE = [
+  ['An empty input produces zero', 'Empty input', 'Both implementations return zero when nobody borrows a book. The expected and actual results match.'],
+  ['Repeated borrowers expose the counting error', 'Repeated borrower', 'Three loan tiles arrive across two borrowers. The program counts only the two people, so its answer fails the test.'],
+  ['Counting each loan passes the test', 'Count loan records', 'Run the same input through the version that counts each record. Its answer of three matches the expected result.'],
+];
+
 function ProjectTestVisual() {
-  const [boundary,change]=useState(false);
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>A repeated borrower can reveal a counting error</h2>
-    <p>The project specification asks for the total number of loans.</p>
-    <div className="lens-actions interference-screen"><button type="button" aria-pressed={boundary} onClick={()=>change(value=>!value)}>
-      {boundary?'Inspect the repeated borrower':'Inspect the empty case'}</button></div>
-    <GraphFormula formula={boundary?'0 loans → 0':'2 + 1 loans → 3'} heading={boundary?'Empty input':'Ari borrows twice, Mira once'}>
-      {boundary?'An empty table should return zero and leave the program running.':
-        'There are three loan records and two borrowers. Counting borrowers would return the wrong number.'}
-    </GraphFormula>
-  </section>;
+  return <GuidedLesson steps={PROJECT_TEST_GUIDE} renderFrame={({ index, progress }) => {
+    const counts = index === 0 ? [0, 0, 0] : projectTestStart.counts;
+    const result = loanTest(counts, index === 2 ? 'rows' : 'distinct');
+    return <GuidedScene label="A loan report compares the expected total with the actual result"
+      draw={(context, width, height) => drawLoanTest(context, width, height, SIDE_CAMERA, { counts, result }, progress)}
+      readings={[[ 'Expected loans', result.expected], ['Actual result', progress < .7 ? 'Testing' : result.actual],
+        ['Test result', progress < .7 ? 'Running' : result.passes ? 'Pass' : 'Fail']]} />;
+  }} />;
 }
 
 function ProjectTestsLab({lab}) {
@@ -10019,9 +9616,8 @@ function ProjectTestsLab({lab}) {
       <div className="lens-inquiry"><h2>Find an input that separates the two implementations</h2>
         <p>Run both versions with no loans. Then assign two loans to the same borrower and run them again.</p></div>
       <div className="lens-grid"><div>
-        <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-          label="Rotatable loan stacks with expected and actual report totals"
-          draw={(ctx,width,height,view)=>drawLoanTest(ctx,width,height,view,setup)} />
+        <GuidedScene label="Loan stacks with expected and actual report totals"
+          draw={(ctx,width,height)=>drawLoanTest(ctx,width,height,SIDE_CAMERA,setup)} readings={[]} />
         <p className="lens-optics-note">Each green tile is one loan record. Each column belongs to one borrower.</p>
       </div><aside className="lens-controls" aria-label="Project test controls">
         <div className="lens-controls-header"><h2>Test input and implementation</h2><button type="button" onClick={()=>update(projectTestStart)}>Reset</button></div>
@@ -10055,20 +9651,30 @@ function sqlAggregate({values,missing,fn}) {
   return fn==='AVG'?sum/column.length:sum;
 }
 
+const AGGREGATE_GUIDE = [
+  ['COUNT(*) counts every record', 'Count rows', 'The highlight runs down all four rows. The last row counts even though its mark is missing.'],
+  ['COUNT(Marks) skips the missing mark', 'Count marks', 'Only 10, 20 and 30 are recorded marks. The NULL row fades and the column count is three.'],
+  ['AVG divides by the number of recorded marks', 'Average marks', 'Add the three marks to get 60, then divide by 3. A recorded zero would also count in the divisor.'],
+];
+
 function AggregateVisual() {
-  const [step,choose]=useState(0);
-  const names=['Count rows','Count marks','Average marks'];
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>An empty mark still belongs to a row</h2>
-    <p>Use the marks column [10, 20, 30, NULL] to compare the three results.</p>
-    <div className="lens-actions interference-screen" role="group" aria-label="Aggregate examples">
-      {names.map((name,i)=><button type="button" key={name} aria-pressed={i===step} onClick={()=>choose(i)}>{name}</button>)}
-    </div>
-    <GraphFormula formula={['COUNT(*) = 4','COUNT(Marks) = 3','AVG(Marks) = 60 ÷ 3 = 20'][step]} heading={names[step]}>
-      {['COUNT(*) counts every record.','Counting the column counts only non-NULL marks.',
-        'The total and divisor both use the three recorded values. A recorded zero would count.'][step]}
-    </GraphFormula>
-  </section>;
+  return <GuidedLesson steps={AGGREGATE_GUIDE} renderFrame={({ index, progress }) => {
+    const fn = ['COUNT(*)', 'COUNT(Marks)', 'AVG'][index];
+    const answer = sqlAggregate({ ...aggregateStart, fn });
+    const { values, missing } = aggregateStart;
+    const rows = values.map((value, row) => ['R' + (row + 1), missing[row] ? null : value]);
+    const alpha = row => {
+      if (row < 0) return 1;
+      if (index > 0 && missing[row]) return 1 - .8 * progress;
+      return .35 + .65 * Math.min(1, Math.max(0, progress * 4 - row));
+    };
+    return <GuidedScene label="Records used by the aggregate light up one by one"
+      draw={(context, width, height) => drawTableBoard(context, width, height, SIDE_CAMERA, {
+        headings: ['Record', 'Marks'], rows, isActive: (row, col) => index === 0 || (col === 1 && !missing[row]), alpha,
+      })}
+      readings={[[ 'Function', index === 2 ? 'AVG(Marks)' : fn], ['Result', progress === 1 ? answer : 'Calculating'],
+        ...(index === 2 ? [['Calculation', '60 ÷ 3']] : [])]} />;
+  }} />;
 }
 
 function AggregateFunctionsLab({lab}) {
@@ -10087,10 +9693,9 @@ function AggregateFunctionsLab({lab}) {
       <div className="lens-inquiry"><h2>Replace a missing value with zero</h2>
         <p>Toggle the last NULL off, leaving its mark at 0. Compare AVG and both counts, then try a column of all NULL values.</p></div>
       <div className="lens-grid"><div>
-        <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-          label="Rotatable marks table with cells used in the selected aggregate highlighted"
-          draw={(ctx,width,height,view)=>drawTableBoard(ctx,width,height,view,{headings:['Record','Marks'],rows,
-            isActive:(r,c)=>fn==='COUNT(*)'||c===1&&!missing[r]})} />
+        <GuidedScene label="Marks table with cells used in the selected aggregate highlighted"
+          draw={(ctx,width,height)=>drawTableBoard(ctx,width,height,SIDE_CAMERA,{headings:['Record','Marks'],rows,
+            isActive:(r,c)=>fn==='COUNT(*)'||c===1&&!missing[r]})} readings={[]} />
         <p className="lens-optics-note">Green shows what the selected aggregate uses.</p>
       </div><aside className="lens-controls" aria-label="Aggregate functions and marks">
         <div className="lens-controls-header"><h2>Aggregate and marks</h2><button type="button" onClick={()=>update(aggregateStart)}>Reset</button></div>
@@ -10120,18 +9725,31 @@ function seriesSelection({order,kind,label,position}) {
   return {row,label:order[row],value:seriesValues[order[row]]};
 }
 
+const SERIES_GUIDE = [
+  ['Both lookups start at the red row', 'Original order', 'Position 0 contains red, whose value is 4. The gold marker follows that row from its position to its value.'],
+  ['Reverse the rows and repeat both lookups', 'Reverse the rows', 'The label red travels with its value, 4. Position 0 stays at the top, so iloc[0] now returns blue’s value, 7.'],
+];
+
+function drawSeriesReorder(context, width, height, index, progress) {
+  const plot = mathPlane(context, width, height, SIDE_CAMERA, 5.4, 3.1);
+  const reorder = index === 1 ? progress : 0;
+  plot.label('Position 0', [-3.75, 1]);
+  plot.label('Position 1', [-3.75, -1]);
+  for (const [row, [name, value]] of [['red', 4], ['blue', 7]].entries()) {
+    const sign = row === 0 ? 1 : -1;
+    const x = -1.45 + sign * 1.65 * Math.sin(Math.PI * reorder);
+    const y = sign * (1 - 2 * reorder);
+    drawRaisedTile(plot, { x, y: y - .4, width: 2.9, height: .8, label: name + '  →  ' + value, active: name === 'red' });
+  }
+  if (index === 0) plot.point([-2.8 + 5.55 * progress, 1.6], '#ffd28e', 6);
+}
+
 function SeriesVisual() {
-  const [reversed,setReversed]=useState(false);
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>A row carries its label when it moves</h2>
-    <p>Start with red → 4 and blue → 7. Reverse the Series to see which lookup changes.</p>
-    <div className="lens-actions interference-screen"><button type="button" aria-pressed={reversed}
-      onClick={()=>setReversed(value=>!value)}>{reversed?'Restore original order':'Reverse row order'}</button></div>
-    <GraphFormula formula={reversed?"loc['red'] = 4 · iloc[0] = 7":"loc['red'] = 4 · iloc[0] = 4"}
-      heading={reversed?'Blue now occupies position zero':'Red occupies position zero'}>
-      loc follows the label. iloc follows the numerical position in the current ordering.
-    </GraphFormula>
-  </section>;
+  return <GuidedLesson steps={SERIES_GUIDE} renderFrame={({ index, progress }) => (
+    <GuidedScene label="Labels and values swap rows while numerical positions stay fixed"
+      draw={(context, width, height) => drawSeriesReorder(context, width, height, index, progress)}
+      readings={[[ "loc['red']", 4], ['iloc[0]', index === 0 ? 4 : progress === 1 ? 7 : 'Reordering']]} />
+  )} />;
 }
 
 function SeriesSelectionLab({lab}) {
@@ -10149,10 +9767,9 @@ function SeriesSelectionLab({lab}) {
       <div className="lens-inquiry"><h2>Rotate the rows and repeat the lookup</h2>
         <p>Select blue by label and rotate the rows. Switch to a position, keep it fixed and rotate the rows again.</p></div>
       <div className="lens-grid"><div>
-        <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-          label="Rotatable Series showing current positions, index labels and the selected value"
-          draw={(ctx,width,height,view)=>drawTableBoard(ctx,width,height,view,{headings:['Position','Label','Value'],
-            rows:order.map((name,index)=>[index,name,seriesValues[name]]),isActive:(row,col)=>row===found.row&&(col===2||col===(kind==='loc'?1:0))})} />
+        <GuidedScene label="Series showing positions, index labels and the selected value"
+          draw={(ctx,width,height)=>drawTableBoard(ctx,width,height,SIDE_CAMERA,{headings:['Position','Label','Value'],
+            rows:order.map((name,index)=>[index,name,seriesValues[name]]),isActive:(row,col)=>row===found.row&&(col===2||col===(kind==='loc'?1:0))})} readings={[]} />
         <p className="lens-optics-note">The two green cells show the address used and the value returned.</p>
       </div><aside className="lens-controls" aria-label="Series controls">
         <div className="lens-controls-header"><h2>Selection and order</h2><button type="button" onClick={()=>update(seriesStart)}>Reset</button></div>
@@ -10183,33 +9800,46 @@ function groupSample({keys,values,fn}) {
   });
 }
 
-function drawGroupSample(context,width,height,view,groups) {
+function drawGroupSample(context,width,height,view,groups,motion) {
   const plot=mathPlane(context,width,height,view,4.7,3.9);
+  let record = 0;
   for(const [index,{key,vals,value}] of groups.entries()){
     const x=groups.length===1?0:(index-.5)*4.6;
+    const phase = motion?.index ?? 2;
+    const progress = motion?.progress ?? 1;
     plot.label('Group '+key,[x,2.7,.4]);
-    vals.forEach((number,i)=>drawRaisedTile(plot,{x:x+(i-(vals.length-1)/2)*.83-.36,y:.78,width:.72,height:.78,
-      label:String(number),active:true}));
-    plot.path([[x,.65,.2],[x,-.1,.2],[x,-.95,.2]],{stroke:'#9dcfff',weight:2.4});
-    drawRaisedTile(plot,{x:x-.74,y:-1.95,width:1.48,height:.82,label:String(Number(value.toFixed(2))),active:true});
+    vals.forEach((number, i) => {
+      const target = x + (i - (vals.length - 1) / 2) * .83 - .36;
+      const source = (record++ - 1) * 1.12 - .36;
+      const tileX = phase === 0 ? source + (target - source) * progress : target;
+      drawRaisedTile(plot,{x:tileX,y:phase === 0 ? .78 + 1.1 * (1 - progress) : .78,width:.72,height:.78,label:String(number),active:true});
+    });
+    if (phase > 0) {
+      plot.path([[x,.65,.2],[x,-.95,.2]],{stroke:'#9dcfff',weight:2.4});
+      if (phase === 1) plot.point([x, .65 - 1.6 * progress, .35], '#ffe197', 5);
+      const out = motion && phase === 2 ? x * (1 - .45 * progress) : x;
+      context.globalAlpha = phase === 1 ? progress : 1;
+      drawRaisedTile(plot,{x:out-.74,y:-1.95,width:1.48,height:.82,label:(motion ? key + ' · ' : '') + Number(value.toFixed(2)),active:true});
+      context.globalAlpha = 1;
+    }
   }
   plot.label('Combined result',[0,-2.65,.4]);
 }
 
+const GROUP_GUIDE = [
+  ['Split the sales by category', 'Split', 'The records move into two groups. Values 3 and 5 go to A, while 2 goes to B.'],
+  ['Apply the sum within each group', 'Apply', 'Follow each arrow down to its subtotal. A gives 3 + 5 = 8 and B gives 2.'],
+  ['Combine the two subtotals into one result', 'Combine', 'A and B move closer to form the output. Each keeps its own total.'],
+];
+
 function GroupVisual() {
-  const [step,change]=useState(0);
-  const phases=['Split','Apply','Combine'];
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>Summarise a group one bucket at a time</h2>
-    <p>Follow three sales records through a sum grouped by category.</p>
-    <div className="lens-actions interference-screen" role="group" aria-label="Aggregation steps">
-      {phases.map((phase,i)=><button type="button" key={phase} aria-pressed={i===step} onClick={()=>change(i)}>{phase}</button>)}
-    </div>
-    <GraphFormula formula={['A: [3, 5] · B: [2]','A: 3 + 5 · B: 2','A → 8 · B → 2'][step]} heading={phases[step]}>
-      {['Separate records by their category key.','Run the same function separately on each bucket.',
-        'Collect one summary value per category.'][step]}
-    </GraphFormula>
-  </section>;
+  const groups = groupSample({ keys: ['A', 'A', 'B'], values: [3, 5, 2], fn: 'sum' });
+  return <GuidedLesson steps={GROUP_GUIDE} renderFrame={({ index, progress }) => (
+    <GuidedScene label="Sale tiles move into groups and produce one subtotal per category"
+      draw={(context, width, height) => drawGroupSample(context, width, height, SIDE_CAMERA, groups, { index, progress })}
+      readings={[[ 'Operation', GROUP_GUIDE[index][1]], ...groups.map(({ key, vals, value }) =>
+        ['Group ' + key, index === 0 ? vals.join(', ') : String(value)])]} />
+  )} />;
 }
 
 function GroupAggregateLab({lab}) {
@@ -10224,9 +9854,8 @@ function GroupAggregateLab({lab}) {
       <div className="lens-inquiry"><h2>Move a record while keeping its sale value</h2>
         <p>Watch how two group totals change when a row moves. Compare sum, mean and count on the same groups.</p></div>
       <div className="lens-grid"><div>
-        <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-          label="Rotatable grouping board with input buckets and aggregate outputs"
-          draw={(ctx,width,height,view)=>drawGroupSample(ctx,width,height,view,groups)} />
+        <GuidedScene label="Grouping board with input buckets and aggregate outputs"
+          draw={(ctx,width,height)=>drawGroupSample(ctx,width,height,SIDE_CAMERA,groups)} readings={[]} />
         <p className="lens-optics-note">Input values sit above the result for their group.</p>
       </div><aside className="lens-controls" aria-label="Grouping controls">
         <div className="lens-controls-header"><h2>Sales and groups</h2><button type="button" onClick={()=>update(groupStart)}>Reset</button></div>
@@ -10259,7 +9888,7 @@ function attendanceBins(values,width) {
   });
 }
 
-function drawAttendance(context,width,height,view,{values,kind,binWidth}) {
+function drawAttendance(context,width,height,view,{values,kind,binWidth},progress = 1) {
   const histogram=kind==='hist';
   const plot=mathPlane(context,width,height,view,4.95,3.95);
   const entries=histogram?attendanceBins(values,binWidth).map(({label,count})=>[label,count]):values.map((value,i)=>[dayLabels[i],value]);
@@ -10273,27 +9902,36 @@ function drawAttendance(context,width,height,view,{values,kind,binWidth}) {
   }
   entries.forEach(([label,value],i)=>{
     const x=px(i),barWidth=histogram?spacing:spacing*.67;
-    if(kind!=='line'&&value>0)drawRaisedTile(plot,{x:x-barWidth/2,y:py(0),width:barWidth,height:py(value)-py(0),label:String(value),active:true});
-    if(kind==='line')plot.point([x,py(value),.2],'#fcd39f',4.7);
+    const barHeight = (py(value) - py(0)) * progress;
+    if (kind !== 'line' && barHeight > 0) drawRaisedTile(plot,{x:x-barWidth/2,y:py(0),width:barWidth,height:barHeight,label:progress > .6 ? String(value) : '',active:true});
+    if (kind === 'line' && i <= progress * (entries.length - 1)) plot.point([x,py(value),.2],'#fcd39f',4.7);
     plot.label(label,[x,-2.9,.24]);
   });
-  if(kind==='line')plot.path(entries.map(([,value],i)=>[px(i),py(value),.19]),{stroke:'#a1f4dd',weight:2.5});
+  if (kind === 'line') {
+    const position = progress * (entries.length - 1);
+    const index = Math.floor(position);
+    const points = entries.slice(0,index+1).map(([,value],i)=>[px(i),py(value),.19]);
+    if (index + 1 < entries.length) {
+      const [, from] = entries[index], [, to] = entries[index+1];
+      points.push([px(position),py(from+(to-from)*(position-index)),.19]);
+    }
+    plot.path(points,{stroke:'#a1f4dd',weight:2.5});
+  }
 }
 
+const PLOT_GUIDE = [
+  ['A line plot connects the days in order', 'Line plot', 'Watch the line link the daily visits. The slope of each segment shows whether visits rose or fell from one day to the next.'],
+  ['A bar chart compares the daily totals', 'Bar chart', 'One bar rises for each day. Compare the heights to see which day had the most visits.'],
+  ['A histogram counts days by visit range', 'Histogram', 'The days are grouped into numeric ranges. Each bar rises to the number of days whose visit total falls in that range.'],
+];
+
 function PlotChoiceVisual() {
-  const [kind,choose]=useState('line');
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>Choose a plot that answers the question</h2>
-    <p>Use the same library visits to ask about change over time, daily comparisons or the spread of values.</p>
-    <div className="lens-actions interference-screen" role="group" aria-label="Plot examples">
-      {Object.entries(plotLabels).map(([key,label])=><button key={key} type="button" aria-pressed={kind===key}
-        onClick={()=>choose(key)}>{label}</button>)}
-    </div>
-    <GraphFormula formula={{line:'Day → Visit count',bar:'Each day → One bar',hist:'Visit range → Frequency'}[kind]} heading={plotLabels[kind]}>
-      {{line:'Connect consecutive days to make increases and decreases visible.',bar:'Separate columns make the heights easy to compare.',
-        hist:'Group daily totals into numeric bins. Bar heights count days in each range.'}[kind]}
-    </GraphFormula>
-  </section>;
+  return <GuidedLesson steps={PLOT_GUIDE} renderFrame={({ index, progress }) => {
+    const kind = ['line', 'bar', 'hist'][index];
+    return <GuidedScene label="The same visit data builds a line plot, bar chart, or histogram"
+      draw={(context, width, height) => drawAttendance(context, width, height, SIDE_CAMERA, { ...plotInitial, kind }, progress)}
+      readings={[[ 'Horizontal axis', index === 2 ? 'Visit range' : 'Day'], ['Vertical axis', index === 2 ? 'Number of days' : 'Visits']]} />;
+  }} />;
 }
 
 function PlotChoiceLab({lab}) {
@@ -10310,8 +9948,8 @@ function PlotChoiceLab({lab}) {
       <div className="lens-inquiry"><h2>Move one value across a bin boundary</h2>
         <p>Change one day’s attendance while viewing the histogram. Switch to the line plot and find the day that moved.</p></div>
       <div className="lens-grid"><div>
-        <CalculusScene label={'Rotatable '+plotLabels[kind]+' of the current library visit data'}
-          draw={(ctx,width,height,view)=>drawAttendance(ctx,width,height,view,setup)} />
+        <GuidedScene label={plotLabels[kind]+' of the current library visit data'}
+          draw={(ctx,width,height)=>drawAttendance(ctx,width,height,SIDE_CAMERA,setup)} readings={[]} />
         <p className="lens-optics-note">{kind==='hist'?'Horizontal axis: daily visit ranges. Vertical axis: number of days.':'Horizontal axis: day. Vertical axis: visits.'}</p>
       </div><aside className="lens-controls" aria-label="Plot settings and data">
         <div className="lens-controls-header"><h2>Plot and observations</h2><button type="button" onClick={()=>update(plotInitial)}>Reset</button></div>
@@ -10339,7 +9977,7 @@ function localPageResponse(path,eventsPublished) {
   return {status:title===null?404:200,title:title??'Page unavailable'};
 }
 
-function drawRequestPipeline(context,width,height,view,setup) {
+function drawRequestPipeline(context,width,height,view,setup,progress = null) {
   const {step,path,eventsPublished}=setup;
   const response=localPageResponse(path,eventsPublished);
   const plot=mathPlane(context,width,height,view,5.05,3.35);
@@ -10349,23 +9987,31 @@ function drawRequestPipeline(context,width,height,view,setup) {
   plot.path([[1.77,-.39,.16],[-1.78,-.39,.16]],{stroke:step>=2?'#ffd59a':'#789bbd',weight:2.8});
   plot.label(step>=1?'GET '+path:'Request →',[0,1.04,.23],step===1?'#a2ffd1':'#bacce2');
   plot.label(step>=2?'← '+response.status:'← Response',[0,-1.05,.23],step>=2?'#ffd59a':'#bacce2');
-  if(step===3)plot.label(response.title,[-2.93,-1.25,.35],response.status===200?'#a2ffd1':'#ffd59a');
+  if (step === 3) {
+    context.globalAlpha = progress ?? 1;
+    plot.label(response.title, [-2.93, -1.25, .35], response.status === 200 ? '#a2ffd1' : '#ffd59a');
+    context.globalAlpha = 1;
+  }
+  if (progress !== null && step < 3) {
+    const direction = step === 1 ? 1 : -1;
+    plot.point([direction * (-1.78 + 3.55 * progress), step === 1 ? .43 : -.39, .3], step === 1 ? '#a2ffd1' : '#ffd59a', 6);
+  }
 }
 
+const BROWSER_GUIDE = [
+  ['The browser sends a request', 'Request a page', 'The green request carries GET /hours from the browser to the simulated library server.'],
+  ['The server sends back a response', 'Return the page', 'The page exists. The gold reply carries a 200 status and the library hours page to the browser.'],
+  ['The browser displays the page', 'Display the page', 'The browser interprets the reply. Watch the page title appear beneath the browser.'],
+];
+
 function BrowserVisual() {
-  const [step,choose]=useState(0);
-  const stages=['Request a page','Look it up','Render the response'];
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>Opening a page is a round trip</h2>
-    <p>Follow an ordinary request for the library hours page.</p>
-    <div className="lens-actions interference-screen" role="group" aria-label="Web request stages">
-      {stages.map((stage,i)=><button type="button" key={stage} aria-pressed={i===step} onClick={()=>choose(i)}>{stage}</button>)}
-    </div>
-    <GraphFormula formula={['GET /hours','200 OK · Library hours','Browser displays Library hours'][step]} heading={stages[step]}>
-      {['The browser asks for a resource at the selected path.','The server finds the page and sends back its response.',
-        'The browser reads the response and presents it to the user.'][step]}
-    </GraphFormula>
-  </section>;
+  return <GuidedLesson steps={BROWSER_GUIDE} renderFrame={({ index, progress }) => {
+    const setup = { ...browserInitial, step: index + 1 };
+    return <GuidedScene label="Request and response markers travel between the browser and simulated server"
+      draw={(context, width, height) => drawRequestPipeline(context, width, height, SIDE_CAMERA, setup, progress)}
+      readings={[[ 'Request', 'GET /hours'], ['Response status', index > 0 ? '200 OK' : '—'],
+        ['Browser display', index === 2 ? 'Library hours' : 'Waiting']]} />;
+  }} />;
 }
 
 function BrowserServerLab({lab}) {
@@ -10383,9 +10029,8 @@ function BrowserServerLab({lab}) {
       <div className="lens-inquiry"><h2>Request the same page twice</h2>
         <p>Trace a request to /events. Publish the page on the simulated server and trace the same request again.</p></div>
       <div className="lens-grid"><div>
-        <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-          label="Rotatable browser and server showing the request and response directions"
-          draw={(ctx,width,height,view)=>drawRequestPipeline(ctx,width,height,view,setup)} />
+        <GuidedScene label="Browser and server showing the request and response directions"
+          draw={(ctx,width,height)=>drawRequestPipeline(ctx,width,height,SIDE_CAMERA,setup)} readings={[]} />
         <p className="lens-optics-note">The upper path carries a browser request. The lower path carries the server’s reply.</p>
       </div><aside className="lens-controls" aria-label="Local browser simulator controls">
         <div className="lens-controls-header"><h2>Browser and server state</h2><button type="button" onClick={()=>update(browserInitial)}>Reset</button></div>
@@ -10421,7 +10066,7 @@ function footprintAction(state,action) {
     message:action==='post'?'A deliberate post was saved by the service.':'The visit left automatic records.'};
 }
 
-function drawFootprints(context,width,height,view,{records}) {
+function drawFootprints(context,width,height,view,{records},motion) {
   const plot=mathPlane(context,width,height,view,4.95,3.65);
   for(const [i,store] of ['Browser','Service'].entries()){
     const y=1.35-i*2.3;
@@ -10430,26 +10075,35 @@ function drawFootprints(context,width,height,view,{records}) {
     plot.path([[-3.35,y-.04,.02],[4.2,y-.04,.02]],{stroke:'#6f8eb4'});
     entries.slice(-4).forEach(({label,kind,tick},index)=>{
       const x=-3.2+index*1.86;
-      drawRaisedTile(plot,{x,y,width:1.72,height:.83,label,active:kind==='active'});
-      plot.label('Action '+tick,[x+.86,y-.32,.35]);
+      const arrives = motion && motion.index < 2 && tick === motion.index + 1;
+      const leaves = motion?.index === 2 && store === 'Browser';
+      context.globalAlpha = arrives ? motion.progress : leaves ? 1 - motion.progress : 1;
+      const offset = arrives ? .75 * (1 - motion.progress) : 0;
+      drawRaisedTile(plot,{x,y:y+offset,width:1.72,height:.83,label,active:kind==='active'});
+      plot.label('Action '+tick,[x+.86,y-.32+offset,.35]);
+      context.globalAlpha = 1;
     });
   }
 }
 
+const FOOTPRINT_GUIDE = [
+  ['A visit can leave two automatic records', 'Visit the site', 'The browser saves a history entry and the simulated service saves a visit log. Both are passive footprints.'],
+  ['Publishing adds a deliberate record', 'Publish a post', 'The green post tile arrives in the service’s records. It is an active footprint because the user chose to publish.'],
+  ['Clearing history affects the browser store', 'Clear browser history', 'The browser’s history entry fades away. The simulated service keeps its own visit log and post.'],
+];
+
 function FootprintsVisual() {
-  const [step,setStep]=useState(0);
-  const stages=['Read a post','Publish a post','Clear browser history'];
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>One visit can leave records in more than one place</h2>
-    <p>Compare a deliberate action with automatic records in a simulated club site.</p>
-    <div className="lens-actions interference-screen" role="group" aria-label="Footprint examples">
-      {stages.map((stage,i)=><button type="button" key={stage} aria-pressed={i===step} onClick={()=>setStep(i)}>{stage}</button>)}
-    </div>
-    <GraphFormula formula={['Browser history + Service visit log','Club post → Service','Browser entry removed'][step]} heading={stages[step]}>
-      {['The site and browser can record a visit automatically.','The post is an active footprint because you chose to submit it.',
-        'Deleting the history entry affects the browser. Records held by the service follow its own retention rules.'][step]}
-    </GraphFormula>
-  </section>;
+  const visit = footprintAction({ ...footprintStart, diagnostics: false }, 'visit');
+  const post = footprintAction(visit, 'post');
+  const cleared = footprintAction(post, 'clear');
+  return <GuidedLesson steps={FOOTPRINT_GUIDE} renderFrame={({ index, progress }) => {
+    const model = index === 0 ? visit : post;
+    const records = index === 2 && progress === 1 ? cleared.records : model.records;
+    return <GuidedScene label="Browser and service records appear in separate timelines"
+      draw={(context, width, height) => drawFootprints(context, width, height, SIDE_CAMERA, model, { index, progress })}
+      readings={[[ 'Browser records', records.filter(record => record.store === 'Browser').length],
+        ['Service records', records.filter(record => record.store === 'Service').length]]} />;
+  }} />;
 }
 
 function FootprintsLab({lab}) {
@@ -10467,9 +10121,8 @@ function FootprintsLab({lab}) {
       <div className="lens-inquiry"><h2>Compare two visits and a deletion</h2>
         <p>Visit with optional diagnostics on, then turn them off and visit again. Publish a post and clear browser history. Compare both stores after each action.</p></div>
       <div className="lens-grid"><div>
-        <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-          label="Rotatable timelines for local and service digital records"
-          draw={(ctx,width,height,view)=>drawFootprints(ctx,width,height,view,setup)} />
+        <GuidedScene label="Timelines for browser and service digital records"
+          draw={(ctx,width,height)=>drawFootprints(ctx,width,height,SIDE_CAMERA,setup)} readings={[]} />
         <p className="lens-optics-note">Each row shows its four most recent records. Green is deliberate sharing. Blue is automatic recording.</p>
       </div><aside className="lens-controls" aria-label="Simulated browsing controls">
         <div className="lens-controls-header"><h2>Simulated club site</h2><button type="button" onClick={()=>update(footprintStart)}>Reset</button></div>
@@ -10509,32 +10162,38 @@ function analyseResearch({question,rows}) {
   return {duplicateCount:rows.length-unique.length,relevant,bars,highest,winners:bars.filter(([,count])=>highest>0&&count===highest).map(([key])=>key)};
 }
 
-function drawResearch(context,width,height,view,setup,analysis) {
-  if(setup.stage===2){drawDataBench(context,width,height,view,analysis.bars);return;}
+function drawResearch(context,width,height,view,setup,analysis,progress = 1) {
+  if(setup.stage===2){drawDataBench(context,width,height,view,analysis.bars,progress);return;}
   const plot=mathPlane(context,width,height,view,5.1,3.35);
   const checked=setup.stage===1;
   for(const [i,{id,day,loan}] of setup.rows.entries()){
     const x=(i%4-1.5)*2.17-1,y=i<4?.65:-1.05;
-    drawRaisedTile(plot,{x,y,width:2,height:.95,label:id+' · '+day,active:checked&&analysis.relevant.some(row=>row.id===id&&row===setup.rows[i])});
+    const included = checked && analysis.relevant.includes(setup.rows[i]);
+    context.globalAlpha = checked && !included ? 1 - .72 * progress : 1;
+    drawRaisedTile(plot,{x,y,width:2,height:.95,label:id+' · '+day,active:included});
     plot.label(loan??'Visit only',[x+1,y-.32,.4]);
+    context.globalAlpha = 1;
   }
 }
 
+const DATA_PROJECT_GUIDE = [
+  ['Check for repeated visit IDs', 'Validate records', 'The log contains two copies of V2. One copy fades out because a repeated ID represents the same visit.'],
+  ['Count visits by day', 'Build a visits report', 'Each valid visit adds to its day’s bar. Tuesday has three visits, the highest total.'],
+  ['Count loans by category', 'Build a loans report', 'Change the question and group by book category. Visits without a loan leave the chart. Fiction has the most recorded loans.'],
+];
+
 function DataProjectVisual() {
-  const [key,choose]=useState('day');
-  const example=researchQuestions[key];
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>The question determines which records you count</h2>
-    <p>Start with a library log where some visits include a loan and others do not.</p>
-    <div className="lens-actions interference-screen" role="group" aria-label="Project questions">
-      {Object.entries(researchQuestions).map(([value,{title}])=><button type="button" key={value} aria-pressed={key===value}
-        onClick={()=>choose(value)}>{title}</button>)}
-    </div>
-    <GraphFormula formula={key==='day'?'Visits → Group by day':'Loan records → Group by category'} heading={example.label}>
-      {key==='day'?'Keep every valid visit and count how many occurred each day.':
-        'Keep visits with a recorded loan and count which category each loan belongs to.'}
-    </GraphFormula>
-  </section>;
+  return <GuidedLesson steps={DATA_PROJECT_GUIDE} renderFrame={({ index, progress }) => {
+    const setup = {
+      ...researchStart, question: index === 2 ? 'loan' : 'day',
+      rows: [...researchRows, { ...researchRows[1] }], stage: index === 0 ? 1 : 2,
+    };
+    const analysis = analyseResearch(setup);
+    return <GuidedScene label="A library log is validated and counted by day or book category"
+      draw={(context, width, height) => drawResearch(context, width, height, SIDE_CAMERA, setup, analysis, progress)}
+      readings={index === 0 ? [['Input rows', setup.rows.length], ['Repeated IDs', analysis.duplicateCount]]
+        : [['Included records', analysis.relevant.length], ['Highest count', analysis.highest], ['Leading group', analysis.winners.join(', ')]]} />;
+  }} />;
 }
 
 function DataProjectLab({lab}) {
@@ -10552,9 +10211,8 @@ function DataProjectLab({lab}) {
       <div className="lens-inquiry"><h2>See how a repeat row can change the story</h2>
         <p>Choose the busiest day, add a duplicate and validate the records. Then build the report and repeat with the loan category question.</p></div>
       <div className="lens-grid"><div>
-        <OpticalScene initialView={MATH_CAMERA} alternateView={SIDE_CAMERA} alternateLabel="Front view"
-          label="Rotatable library records and grouped project chart"
-          draw={(ctx,width,height,view)=>drawResearch(ctx,width,height,view,setup,analysis)} />
+        <GuidedScene label="Library records and grouped project chart"
+          draw={(ctx,width,height)=>drawResearch(ctx,width,height,SIDE_CAMERA,setup,analysis)} readings={[]} />
         <p className="lens-optics-note">{stage===2?'Each bar shows the count for one group.':'After validation, green tiles mark records included in the analysis.'}</p>
       </div><aside className="lens-controls" aria-label="Data project controls">
         <div className="lens-controls-header"><h2>Question and evidence</h2><button type="button" onClick={()=>update(researchStart)}>Reset</button></div>
@@ -10601,7 +10259,7 @@ function Class11Lab({lab,summary,visual,experiment}) {
     </section>}
     {section==='Visualize'&&visual}
     {section==='Experiment'&&experiment}
-    {section==='Practice'&&<PracticePlaceholder />}
+    {section==='Practice'&&<AiPracticePanel />}
   </article>;
 }
 
@@ -10610,22 +10268,12 @@ function Class11Scene({label,draw,front=false}) {
     alternateView={front?GUIDE_CAMERA:SIDE_CAMERA} alternateLabel={front?'Oblique view':'Front view'} />;
 }
 
-function Guide11({title,description,controls,label,draw,children}) {
-  return <section className="interference-visual" aria-label="Visualize">
-    <h2>{title}</h2><p>{description}</p>
-    <div className="lens-actions interference-screen">{controls}</div>
-    <div className="hydrogen-visual-grid">
-      <Class11Scene label={label} draw={draw} front />
-      <div className="interference-explanation" role="status">{children}</div>
-    </div>
-  </section>;
-}
-
-function Workbench11({title,inquiry,label,draw,controls,legend,children}) {
+function Workbench11({title,inquiry,label,draw,controls,legend,children,planar = false}) {
   return <section className="lens-workspace" aria-label="Experiment">
     <div className="lens-inquiry"><h2>{title}</h2><p>{inquiry}</p></div>
     <div className="lens-grid">
-      <div><Class11Scene label={label} draw={draw} /><p className="lens-optics-note">{legend}</p></div>
+      <div>{planar ? <GuidedScene label={label} draw={(ctx,w,h)=>draw(ctx,w,h,SIDE_CAMERA)} readings={[]} />
+        : <Class11Scene label={label} draw={draw} />}<p className="lens-optics-note">{legend}</p></div>
       <aside className="lens-controls" aria-label="Experiment controls">{controls}</aside>
     </div>
     {children}
@@ -10637,7 +10285,7 @@ function gateBit(type,a,b) {
   return Number(result[type]);
 }
 
-function drawLogicGate(context,width,height,view,{type,a,b,phase=2}) {
+function drawLogicGate(context,width,height,view,{type,a,b,phase=2,progress=null}) {
   const plot=mathPlane(context,width,height,view,5.25,3.65);
   const inverted=['NAND','NOR','NOT'].includes(type);
   const curved=['OR','NOR','XOR'].includes(type);
@@ -10654,6 +10302,7 @@ function drawLogicGate(context,width,height,view,{type,a,b,phase=2}) {
     const end=solo?-.85:curved?-.82:-1.04;
     plot.path([[-3.1,y,gateFace],[end,y,gateFace]],{stroke:active?lit:idle,weight:active?3.6:1.7});
     plot.point([-3.14,y,gateFace],active?lit:idle,4.6);
+    if (progress !== null && active) plot.point([-3.1 + (end + 3.1) * Math.min(1, 2 * progress),y,gateFace], '#ffd58c', 4.8);
     plot.label((index===0?'A':'B')+' = '+bit,[-3.85,y+.04,gateFace],active?lit:'#caddec');
   }
   plot.path(shell.map(([x,y])=>[x,y,0]),{stroke:'#4275a1',fill:'#24425e',weight:1.4});
@@ -10667,22 +10316,23 @@ function drawLogicGate(context,width,height,view,{type,a,b,phase=2}) {
   const active=phase>=2&&out===1;
   plot.path([[outputStart,0,gateFace],[3.2,0,gateFace]],{stroke:active?lit:idle,weight:active?3.8:1.7});
   plot.point([3.28,0,gateFace],active?'#b4ffd0':idle,active?10:7);
+  if (progress !== null && progress >= .5 && out) plot.point([outputStart + (3.2 - outputStart) * (2 * progress - 1),0,gateFace], '#ffd58c', 5.2);
   plot.label(phase>=2?'Y = '+out:'Y = ?', [3.27,-.67,gateFace],active?lit:'#ccdbea');
 }
 
+const LOGIC_GUIDE = [
+  ['One high input is insufficient for AND', 'Inputs 1 and 0', 'A pulse arrives from A. B is zero, so the AND output stays at zero.'],
+  ['Two high inputs give a high AND output', 'Inputs 1 and 1', 'Both pulses reach the gate. The gate sends a high signal down the output line, so Y is one.'],
+];
+
 function LogicGuide() {
-  const [phase,setPhase]=useState(0);
-  const names=['Follow inputs','Apply AND','Read output'];
-  const notes=['A carries 1. B carries 0. Follow both wires to the gate.',
-    'AND asks whether both inputs are 1. Here B is 0.',
-    'The output stays at 0. The indicator would light only if both inputs were 1.'];
-  return <Guide11 title="Follow a signal through an AND gate"
-    description="Step from the input pins to the rule inside the gate and then to the indicator."
-    controls={names.map((name,i)=><button type="button" key={name} aria-pressed={i===phase} onClick={()=>setPhase(i)}>{name}</button>)}
-    label="Guided AND gate with two inputs and one output"
-    draw={(ctx,w,h,view)=>drawLogicGate(ctx,w,h,view,{type:'AND',a:1,b:0,phase})}>
-    <strong>{names[phase]}</strong><p>{notes[phase]}</p>
-  </Guide11>;
+  return <GuidedLesson steps={LOGIC_GUIDE} renderFrame={({ index, progress }) => {
+    const phase = progress * 2;
+    return <GuidedScene label="Pulses travel through an AND gate and set its output"
+      draw={(context, width, height) => drawLogicGate(context, width, height, SIDE_CAMERA,
+        { type: 'AND', a: 1, b: index, phase, progress })}
+      readings={[[ 'Input A', 1], ['Input B', index], ['Output Y', progress === 1 ? gateBit('AND', 1, index) : 'Evaluating']]} />;
+  }} />;
 }
 
 function LogicGates11({lab}) {
@@ -10699,7 +10349,7 @@ function LogicGates11({lab}) {
     <li>NOT inverts one input. To extend the core rules, try inequality (XOR) or negate a whole expression (NAND or NOR).</li>
   </ul>} visual={<LogicGuide />} experiment={<Workbench11 title="Measure a full truth table"
     inquiry="Choose any gate, toggle the inputs and record each case. Compare the completed tables for OR and XOR, especially at 11."
-    label="Rotatable logic circuit with live inputs and an output indicator"
+    planar label="Logic circuit with live inputs and an output indicator"
     draw={(ctx,w,h,view)=>drawLogicGate(ctx,w,h,view,{type,a,b})}
     legend="Green indicates logic 1. Each type keeps its own recorded results."
     controls={<>
@@ -10738,7 +10388,7 @@ function selectedSet(zones,operation) {
   return zones.flatMap((zone,index)=>SET_OPERATIONS[operation].zones.includes(zone)?[index+1]:[]);
 }
 
-function drawVenn11(context,width,height,view,zones,operation) {
+function drawVenn11(context,width,height,view,zones,operation,progress = null) {
   const plot=mathPlane(context,width,height,view,5.1,4.1);
   const r=2.13,d=1.19,angle=Math.acos(d/r);
   const arc=(x,start,end)=>Array.from({length:45},(_,i)=>{
@@ -10759,6 +10409,7 @@ function drawVenn11(context,width,height,view,zones,operation) {
   plot.label('A',[-2.55,1.58,.1],'#b4dbff');
   plot.label('B',[2.55,1.58,.1],'#b4dbff');
   const counts=[0,0,0,0];
+  const selected = [];
   for(const [index,zone] of zones.entries()){
     const slot=counts[zone]++;
     const x=[-3.62,-1.96,1.96,0][zone]+(slot%2===0?-.26:.26);
@@ -10766,20 +10417,29 @@ function drawVenn11(context,width,height,view,zones,operation) {
     const color=active.includes(zone)?'#a4ffd3':'#b4c9ec';
     plot.point([x,y,.12],color,8);
     plot.label(index+1,[x,y-.08,.14],'#12243a');
+    if (progress !== null && active.includes(zone)) selected.push({ x, y, label: index + 1 });
+  }
+  if (progress === null) return;
+  for (const [slot, tile] of selected.entries()) {
+    const travel = Math.min(1, Math.max(0, 1.6 * progress - .1 * slot));
+    const endX = (slot - (selected.length - 1) / 2) * .69;
+    const x = tile.x + (endX - tile.x) * travel;
+    const y = tile.y + (-3.42 - tile.y) * travel;
+    plot.point([x,y,.16], '#ffd591', 8);
+    plot.label(tile.label, [x,y-.08,.18], '#12243a');
   }
 }
 
+const SETS_GUIDE = Object.values(SET_OPERATIONS).map(({ name, symbol, note }) => [symbol, name, note]);
+
 function SetsGuide11() {
-  const [operation,choose]=useState('intersection');
-  const step=SET_OPERATIONS[operation];
-  return <Guide11 title="Read a set operation from the shaded region"
-    description="The numbered tiles stay still while the shaded region changes. Compare which tiles each operation includes."
-    controls={Object.entries(SET_OPERATIONS).map(([id,item])=><button type="button" key={id} aria-pressed={id===operation}
-      onClick={()=>choose(id)}>{item.name}</button>)}
-    label="Worked Venn diagram with a highlighted region"
-    draw={(ctx,w,h,view)=>drawVenn11(ctx,w,h,view,SETS_START,operation)}>
-    <strong>{step.symbol} = {'{'+selectedSet(SETS_START,operation).join(', ')+'}'}</strong><p>{step.note}</p>
-  </Guide11>;
+  return <GuidedLesson steps={SETS_GUIDE} renderFrame={({ index, progress }) => {
+    const operation = Object.keys(SET_OPERATIONS)[index];
+    const result = selectedSet(SETS_START, operation);
+    return <GuidedScene label="A shaded Venn diagram sends copies of selected tiles into the result"
+      draw={(context, width, height) => drawVenn11(context, width, height, SIDE_CAMERA, SETS_START, operation, progress)}
+      readings={[[ 'Operation', SET_OPERATIONS[operation].symbol], ['Result', '{' + result.join(', ') + '}']]} />;
+  }} note="The numbered elements keep their membership. Copies of the highlighted elements move below the universal set." />;
 }
 
 function Sets11({lab}) {
@@ -10792,7 +10452,7 @@ function Sets11({lab}) {
     <li>The complement A′ contains every member of the universal set outside A.</li>
   </ul>} visual={<SetsGuide11 />} experiment={<Workbench11 title="Move tiles between the four regions"
     inquiry="Move a tile from A only into Both and compare the union with the intersection. Then move it outside both."
-    label="Rotatable Venn diagram with movable numbered tiles"
+    planar label="Venn diagram with movable numbered tiles"
     draw={(ctx,w,h,view)=>drawVenn11(ctx,w,h,view,zones,operation)}
     legend="Green tiles belong to the selected operation. Cycle any tile’s membership with its button."
     controls={<>
@@ -10818,11 +10478,14 @@ function measureCube(side,unit) {
   return [length,length**2,length**3];
 }
 
-function drawMeasuredCube(context,width,height,view,{side,dimension,unit}) {
+function drawMeasuredCube(context,width,height,view,{side,dimension,unit,growth = 1}) {
   const plot=mathPlane(context,width,height,view,4.5,3.7);
   const w=side*1.4;
-  const a=[-w,-w,-w],b=[w,-w,-w],c=[w,w,-w],d=[-w,w,-w];
-  const e=[-w,-w,w],f=[w,-w,w],g=[w,w,w],h=[-w,w,w];
+  const x = dimension === 1 ? -w + 2 * w * growth : w;
+  const y = dimension === 2 ? -w + 2 * w * growth : w;
+  const z = dimension === 3 ? w - 2 * w * growth : -w;
+  const a=[-w,-w,z],b=[x,-w,z],c=[x,y,z],d=[-w,y,z];
+  const e=[-w,-w,w],f=[x,-w,w],g=[x,y,w],h=[-w,y,w];
   if(dimension===3){
     plot.path([a,b,c,d],{stroke:'#597d9a',fill:'#24364b',weight:1});
     plot.path([b,c,g,f],{stroke:'#8cc3ed',fill:'#31597a',weight:1.6});
@@ -10832,24 +10495,25 @@ function drawMeasuredCube(context,width,height,view,{side,dimension,unit}) {
   plot.path([e,f],{stroke:'#99ffd2',weight:3.7});
   plot.point(e,'#99ffd2',3.7);
   plot.point(f,'#99ffd2',3.7);
-  plot.label(measureCube(side,unit)[0].toLocaleString('en-IN')+' '+unit,[0,-w-.44,w],'#99ffd2');
+  const edge = measureCube(dimension === 1 ? side * growth : side, unit)[0];
+  plot.label(edge.toLocaleString('en-IN', { maximumFractionDigits: 2 })+' '+unit,[(x-w)/2,-w-.44,w],'#99ffd2');
   if(dimension>=2)plot.path([e,h],{stroke:'#b5d0ff',weight:2.7});
   if(dimension===3)plot.path([a,e],{stroke:'#ffd39d',weight:2.4});
 }
 
+const CUBE_GUIDE = [
+  ['An edge has one dimension', 'Build the edge', 'Follow the green edge as it extends to one metre.'],
+  ['A square uses two perpendicular lengths', 'Build the face', 'The edge sweeps sideways by one metre to form a square face of one square metre.'],
+  ['A cube extends into the third dimension', 'Build the solid', 'The face extends one metre in depth. The finished cube has volume one cubic metre.'],
+];
+
 function CubeGuide11() {
-  const [dimension,select]=useState(1);
-  const names=['Edge','Face','Solid'];
-  const factors=['One length sets the edge: 1 m.','Two perpendicular lengths define a face: 1 m × 1 m.',
-    'Three perpendicular lengths define the cube: 1 m × 1 m × 1 m.'];
-  return <Guide11 title="Build a derived quantity one dimension at a time"
-    description="Start with a one-metre edge, then add a perpendicular edge and a third dimension."
-    controls={names.map((name,i)=><button type="button" key={name} aria-pressed={dimension===i+1} onClick={()=>select(i+1)}>{name}</button>)}
-    label="Edge, square face or cube for a dimensional measurement"
-    draw={(ctx,w,h,view)=>drawMeasuredCube(ctx,w,h,view,{side:1,dimension,unit:'m'})}>
-    <strong>{['Length · [L]','Area · [L²]','Volume · [L³]'][dimension-1]}</strong>
-    <p>{factors[dimension-1]}</p>
-  </Guide11>;
+  return <GuidedLesson steps={CUBE_GUIDE} renderFrame={({ index, progress }) => (
+    <GuidedScene label="An edge extends into a square face and then into a cube"
+      draw={(context, width, height) => drawMeasuredCube(context, width, height, GUIDE_CAMERA,
+        { side: 1, dimension: index + 1, unit: 'm', growth: progress })}
+      readings={[[ ['Length', 'Area', 'Volume'][index], (Math.round(progress * 100) / 100).toFixed(2) + [' m',' m²',' m³'][index]]]} />
+  )} />;
 }
 
 function Measurement11({lab}) {
@@ -10914,7 +10578,7 @@ function ChemistryStory11({title,description,steps,geometry,label,draw=drawChemi
   },[camera,draw,geometry,step]);
 
   useEffect(()=>{
-    if(!active.motion||window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+    if(!active.motion||(!replay&&window.matchMedia('(prefers-reduced-motion: reduce)').matches)){
       timing.current=1;
       paint.current?.();
       return undefined;
@@ -10965,7 +10629,7 @@ function ChemistryStory11({title,description,steps,geometry,label,draw=drawChemi
     </figure>
     <div className="argand-theatre-steps" role="group" aria-label="Visual walkthrough">
       {steps.map((item,index)=><button type="button" key={item.name} aria-pressed={step===index}
-        onClick={()=>step===index?repeat(value=>value+1):select(index)}>{item.name}</button>)}
+        onClick={()=>{if(step===index)repeat(value=>value+1);else{repeat(0);select(index);}}}>{item.name}</button>)}
     </div>
   </section>;
 }
@@ -11239,7 +10903,7 @@ function shareRank(first,second) {
   return first===second?{rank:'species',value:a.binomial}:{rank,value:a[rank]};
 }
 
-function drawTaxonPath(context,width,height,view,first,second,rank) {
+function drawTaxonPath(context,width,height,view,first,second,rank,progress = 1) {
   const plot=mathPlane(context,width,height,view,5.9,3.45);
   const a=TAXON_ROWS[first],b=TAXON_ROWS[second];
   const rankLabel=key=>key[0].toUpperCase()+key.slice(1);
@@ -11256,9 +10920,12 @@ function drawTaxonPath(context,width,height,view,first,second,rank) {
     if(i===0)continue;
     for(const [j,node] of nodes.entries()){
       const previous=layers[i-1][j];
-      plot.path([[previous.x+1.15,previous.y,.18],[node.x-1.15,node.y,.18]],{
-        stroke:j===0?'#a3ffd2':'#e7ba82',weight:2.4,
-      });
+      const branch = Math.min(1, Math.max(0, 2 * progress - i + 1));
+      const x = previous.x + 1.15 + (node.x - previous.x - 2.3) * branch;
+      const y = previous.y + (node.y - previous.y) * branch;
+      const color = j === 0 ? '#a3ffd2' : '#e7ba82';
+      plot.path([[previous.x+1.15,previous.y,.18],[x,y,.18]],{stroke:color,weight:2.4});
+      if (branch > 0 && branch < 1) plot.point([x,y,.22],color,4.5);
     }
   }
   layers.forEach(nodes=>nodes.forEach(({x,y,label},i)=>{
@@ -11268,20 +10935,20 @@ function drawTaxonPath(context,width,height,view,first,second,rank) {
   }));
 }
 
+const TAXONOMY_GUIDE = [
+  ['Lion and tiger share a genus', 'Compare two big cats', 'Follow both species to genus Panthera, where their paths first meet.', 0, 1, 'genus'],
+  ['A domestic cat joins at the family rank', 'Compare a domestic cat', 'The domestic cat belongs to genus Felis. Both paths meet at family Felidae.', 0, 2, 'genus'],
+  ['A wolf joins at a broader rank', 'Compare a wolf', 'A wolf is in family Canidae. Its path meets Felidae higher up, at order Carnivora.', 0, 3, 'family'],
+];
+
 function TaxonomyGuide11() {
-  const [stage,choose]=useState(0);
-  const stages=['Compare two big cats','Add the domestic cat','Add the wolf'];
-  const models=[[0,1,'genus'],[0,2,'genus'],[0,3,'family']];
-  const notes=['Lion and tiger join at Panthera, their shared genus.',
-    'A domestic cat belongs to Felis. Its branch joins Panthera higher up, in family Felidae.',
-    'A wolf belongs to Canidae. Its branch joins Felidae at the order Carnivora.'];
-  return <Guide11 title="Follow species upward to a shared group"
-    description="Trace two branches and see where they first meet as the comparison changes."
-    controls={stages.map((name,i)=><button type="button" key={name} aria-pressed={i===stage} onClick={()=>choose(i)}>{name}</button>)}
-    label="Worked taxonomy path comparing two animals"
-    draw={(ctx,w,h,view)=>drawTaxonPath(ctx,w,h,view,...models[stage])}>
-    <strong>{shareRank(...models[stage].slice(0,2)).value}</strong><p>{notes[stage]}</p>
-  </Guide11>;
+  return <GuidedLesson steps={TAXONOMY_GUIDE} renderFrame={({ index, progress }) => {
+    const [, , , first, second, rank] = TAXONOMY_GUIDE[index];
+    const shared = shareRank(first, second);
+    return <GuidedScene label="Classification paths grow until the two animals reach a shared group"
+      draw={(context, width, height) => drawTaxonPath(context, width, height, SIDE_CAMERA, first, second, rank, progress)}
+      readings={[[ 'Animals', TAXON_ROWS[first].name + ' and ' + TAXON_ROWS[second].name], ['Most specific shared rank', shared.rank + ' · ' + shared.value]]} />;
+  }} />;
 }
 
 function Taxonomy11({lab}) {
@@ -11295,7 +10962,7 @@ function Taxonomy11({lab}) {
     <li>These are selected branches of the taxonomic hierarchy. Above class come phylum and kingdom.</li>
   </ul>} visual={<TaxonomyGuide11 />} experiment={<Workbench11 title="Compare any two species in the sample"
     inquiry="Choose animals that share a genus, then choose ones that meet only at class. Change the rank window to see both merges."
-    label="Rotatable classification paths for two animals"
+    planar label="Classification paths for two animals"
     draw={(ctx,w,h,view)=>drawTaxonPath(ctx,w,h,view,first,second,rank)}
     legend="Mint and gold trace the two species. A shared taxon appears as one tile."
     controls={<>
@@ -11351,17 +11018,21 @@ function drawRail11(context,width,height,view,{initial,acceleration,time,probe})
   }
 }
 
+const RAIL_GUIDE = [
+  ['The cart accelerates from rest', 'Speed up', 'The cart begins at position zero. The gold position marker rises as the tangent gets steeper.'],
+  ['A steeper slope means greater velocity', 'Follow the slope', 'Between 1.5 and 3 seconds, the cart covers more ground per second. At 3 seconds, its position is 9 m and its velocity is 6 m/s.'],
+  ['A horizontal tangent marks the reversal', 'Stop and reverse', 'Start a new run with forward velocity and negative acceleration. The cart stops briefly when the tangent becomes horizontal, then moves backward.'],
+];
+
 function StraightMotionGuide11() {
-  const [time,move]=useState(0);
-  const notes=['At the start, the slope is zero. The cart is at rest.','After one second the cart has moved one metre.',
-    'After two seconds it is four metres from the start. The graph becomes steeper.','After three seconds the cart has moved nine metres. The slope is now 6 m/s.'];
-  return <Guide11 title="Match the cart’s motion to its position graph"
-    description="Step through four snapshots of a cart that starts at rest and accelerates uniformly."
-    controls={notes.map((_,i)=><button key={i} type="button" aria-pressed={time===i} onClick={()=>move(i)}>{i} s</button>)}
-    label="Worked cart position graph with a moving cart and position marker"
-    draw={(ctx,w,h,view)=>drawRail11(ctx,w,h,view,{initial:0,acceleration:2,time,probe:true})}>
-    <strong>Position {time*time} m · velocity {2*time} m/s</strong><p>{notes[time]}</p>
-  </Guide11>;
+  return <GuidedLesson steps={RAIL_GUIDE} renderFrame={({ index, progress }) => {
+    const setup = index === 2 ? { initial: 3, acceleration: -2, time: 3 * progress }
+      : { initial: 0, acceleration: 2, time: 1.5 * (index + progress) };
+    const { x, v } = railReading(setup.initial, setup.acceleration, setup.time);
+    return <GuidedScene label="A cart moves along a track while its position and velocity are shown on a graph"
+      draw={(context, width, height) => drawRail11(context, width, height, SIDE_CAMERA, { ...setup, probe: true })}
+      readings={[[ 'Time', setup.time.toFixed(2) + ' s'], ['Position', x.toFixed(2) + ' m'], ['Velocity', v.toFixed(2) + ' m/s']]} />;
+  }} note="The gold arrow above the cart shows its direction. The dashed tangent on the graph shows the sign of its velocity." />;
 }
 
 function StraightMotion11({lab}) {
@@ -11374,7 +11045,7 @@ function StraightMotion11({lab}) {
     <li>The slope of a position–time graph is the instantaneous velocity. At a turning point the slope is zero.</li>
   </ul>} visual={<StraightMotionGuide11 />} experiment={<Workbench11 title="Make the cart stop and reverse"
     inquiry="Set a positive starting velocity and a negative acceleration. Scrub time until the tangent flattens, then move beyond that time."
-    label="Rotatable track and position versus time plot with a moving probe"
+    planar label="Track and position versus time plot with a moving probe"
     draw={(ctx,w,h,view)=>drawRail11(ctx,w,h,view,{...setup,probe:true})}
     legend="The gold arrow shows the current direction. The dashed gold tangent shows the rate of change of position."
     controls={<>
@@ -11400,7 +11071,7 @@ function analyseRelation11(cells) {
   return {columns,domain,range,totalFunction:columns.every(count=>count===1)};
 }
 
-function drawRelation11(context,width,height,view,{cells,focus}) {
+function drawRelation11(context,width,height,view,{cells,focus,progress = null}) {
   const plot=mathPlane(context,width,height,view,4.55,3.55);
   for(let x=0;x<4;x++){
     const px=(x-1.5)*1.45;
@@ -11420,23 +11091,24 @@ function drawRelation11(context,width,height,view,{cells,focus}) {
     if(cells.includes(cell))drawRaisedTile(plot,{x:px-.35,y:py-.25,width:.7,height:.5,label:'',active:true});
     else plot.point([px,py,0],'#577c9f',2.2);
   }
+  if (progress !== null) plot.point([(focus - 1.5) * 1.45, -2.2 + 4.32 * progress, .22], '#ffd798', 6);
 }
 
+const CARTESIAN_GUIDE = [
+  ['Each input has one output', 'One output', 'The gold marker sweeps up the input x = 1. It passes one tile. Every other input also has one tile, so these pairs form a function on A.'],
+  ['One input can have too many outputs', 'Two outputs', 'The new tile gives x = 1 two different outputs. These pairs no longer form a function.'],
+  ['A function needs an output for every input', 'Missing output', 'The gold marker passes no tile at x = 1. This relation leaves one input without an output.'],
+];
+
 function CartesianGuide11() {
-  const [stage,choose]=useState(0);
-  const names=['One output','Two outputs','Missing output'];
-  const cells=stage===0?REL11_START:stage===1?[...REL11_START,10]:REL11_START.filter(cell=>Math.floor(cell/4)!==2);
-  return <Guide11 title="Check one input column at a time"
-    description="The gold guide marks x = 1. See what happens when the same input has one, two or zero outputs."
-    controls={names.map((name,i)=><button key={name} type="button" aria-pressed={stage===i} onClick={()=>choose(i)}>{name}</button>)}
-    label="Worked relation grid and highlighted input column"
-    draw={(ctx,w,h,view)=>drawRelation11(ctx,w,h,view,{cells,focus:2})}>
-    <strong>{names[stage]} at x = 1</strong><p>{[
-      'Each input has one tile. The selected pairs represent a function on the whole input set.',
-      'The pairs (1, 1) and (1, 2) share an input. A function cannot assign both values to that input.',
-      'With no tile over x = 1, the relation has no output for that input. It fails to be a function on the whole input set.',
-    ][stage]}</p>
-  </Guide11>;
+  return <GuidedLesson steps={CARTESIAN_GUIDE} renderFrame={({ index, progress }) => {
+    const cells = index === 0 ? REL11_START : index === 1 ? [...REL11_START, 10]
+      : REL11_START.filter(cell => Math.floor(cell / 4) !== 2);
+    const { columns, totalFunction } = analyseRelation11(cells);
+    return <GuidedScene label="A probe moves along one input column and checks its output tiles"
+      draw={(context, width, height) => drawRelation11(context, width, height, SIDE_CAMERA, { cells, focus: 2, progress })}
+      readings={[[ 'Input', 'x = 1'], ['Outputs at x = 1', columns[2]], ['Function on A?', totalFunction ? 'Yes' : 'No']]} />;
+  }} />;
 }
 
 function CartesianRelation11({lab}) {
@@ -11449,9 +11121,9 @@ function CartesianRelation11({lab}) {
     <li>A function from A to B assigns exactly one output to each input in A.</li>
   </ul>} visual={<CartesianGuide11 />} experiment={<Workbench11 title="Build a relation by adding ordered pairs"
     inquiry="Make two different inputs share an output. Then give one input two outputs and compare what the function check says."
-    label="Rotatable ordered-pair grid with selected points and a column probe"
+    planar label="Ordered-pair grid with selected points and a column probe"
     draw={(ctx,w,h,view)=>drawRelation11(ctx,w,h,view,{cells,focus})}
-    legend="Each raised tile is an ordered pair. The gold line marks the input most recently edited."
+    legend="Each filled tile is an ordered pair. The gold line marks the input most recently edited."
     controls={<>
       <div className="lens-controls-header"><h2>Toggle an ordered pair</h2>
         <button type="button" onClick={()=>{setCells(REL11_START);setFocus(2);}}>Reset</button></div>
@@ -11485,8 +11157,9 @@ function kingdomMatches(index,evidence) {
   return KINGDOM_SAMPLES.filter(candidate=>evidence.every(key=>candidate[key]===target[key]));
 }
 
-function drawKingdomCell(context,width,height,view,index,evidence) {
-  const plot=mathPlane(context,width,height,view,4.85,3.6);
+function drawKingdomCell(context,width,height,view,index,evidence,focus = 1) {
+  const zoom = 1 + .31 * (1 - focus);
+  const plot=mathPlane(context,width,height,view,4.85*zoom,3.6*zoom);
   const {form,color,nucleus,wall,nutrition}=KINGDOM_SAMPLES[index];
   const outline=Array.from({length:73},(_,n)=>{
     const t=n*Math.PI/36;
@@ -11517,19 +11190,23 @@ function drawKingdomCell(context,width,height,view,index,evidence) {
   plot.label(KINGDOM_SAMPLES[index].name,[0,2.65,.8]);
 }
 
+const KINGDOM_GUIDE = [
+  ['A prokaryotic cell has no membrane-bound nucleus', 'Monera', 'The purple DNA region has no surrounding nuclear membrane. This cell represents Monera in the five-kingdom model.'],
+  ['A protist can take in food from its surroundings', 'Protista', 'Amoeba has a nucleus, a flexible boundary and no cell wall. It obtains food by ingestion.'],
+  ['Fungi have chitin walls and absorb nutrients', 'Fungi', 'The fungal sample has a nucleus and a chitin wall. The whole organism obtains nutrients by absorption.'],
+  ['A leaf cell has a cellulose wall and chloroplasts', 'Plantae', 'Look for the cell wall and the green chloroplast markers. This plant cell supports photosynthesis.'],
+  ['An animal cell has a nucleus and no wall', 'Animalia', 'Compare the frog cell with the leaf cell. It has a nucleus and lacks a cell wall. The animal obtains food by ingestion.'],
+];
+
 function KingdomGuide11() {
-  const [step,choose]=useState(0);
-  const cases=[0,3,2],names=['Prokaryotic cell','Plant cell','Fungal cell'];
-  const notes=['Nostoc has DNA but no membrane-bound nucleus. This is a prokaryotic cell.',
-    'A leaf cell has a nucleus, a cellulose wall and chloroplasts. It represents Plantae.',
-    'Fungi also have nuclei and walls, but fungal walls contain chitin. Fungi obtain nutrients by absorption.'];
-  return <Guide11 title="Zoom in on the evidence used to classify"
-    description="Compare three schematic cells. Inspect the purple DNA or nucleus and the outline of the cell wall."
-    controls={names.map((name,i)=><button key={name} type="button" aria-pressed={step===i} onClick={()=>choose(i)}>{name}</button>)}
-    label="Guided comparison of structures used in classification"
-    draw={(ctx,w,h,view)=>drawKingdomCell(ctx,w,h,view,cases[step],['nucleus','wall','nutrition'])}>
-    <strong>{KINGDOM_SAMPLES[cases[step]].kingdom}</strong><p>{notes[step]}</p>
-  </Guide11>;
+  return <GuidedLesson steps={KINGDOM_GUIDE} renderFrame={({ index, progress }) => {
+    const sample = KINGDOM_SAMPLES[index];
+    const evidence = KINGDOM_TRAITS.slice(0, 1 + Math.floor(progress * 2)).map(([key]) => key);
+    return <GuidedScene label="A schematic cell comes into focus and reveals its classification traits"
+      draw={(context, width, height) => drawKingdomCell(context, width, height, SIDE_CAMERA, index, evidence, progress)}
+      readings={[[ 'Sample', sample.name], ['Nucleus', sample.nucleus ? 'Present' : 'Absent'],
+        ['Cell wall', sample.wall], ['Nutrition', sample.nutrition]]} />;
+  }} />;
 }
 
 function KingdomClassification11({lab}) {
@@ -11543,7 +11220,7 @@ function KingdomClassification11({lab}) {
     <li>These cells represent selected examples. The model omits many traits and diversity within kingdoms.</li>
   </ul>} visual={<KingdomGuide11 />} experiment={<Workbench11 title="Narrow the reference list with evidence"
     inquiry="Choose a sample. Reveal one trait, then add another and see which reference samples still match."
-    label="Rotatable reference cell with optional evidence labels"
+    planar label="Reference cell with optional evidence labels"
     draw={(ctx,w,h,view)=>drawKingdomCell(ctx,w,h,view,index,evidence)}
     legend="The bench compares five representative samples. A match means agreement on the features you revealed."
     controls={<>
@@ -11572,7 +11249,7 @@ function memoryAction11(state,action,value) {
   return state;
 }
 
-function drawMemory11(context,width,height,view,{on,buffer,saved},path) {
+function drawMemory11(context,width,height,view,{on,buffer,saved},path,motion) {
   const plot=mathPlane(context,width,height,view,5.55,3.65);
   const nodes=[{label:'Editor',x:-3.6,y:.55,on},{label:'RAM',x:0,y:.55,on:on&&buffer!==null},
     {label:'Storage',x:3.6,y:.55,on:saved!==null}];
@@ -11587,26 +11264,38 @@ function drawMemory11(context,width,height,view,{on,buffer,saved},path) {
   plot.label(saved??'Empty',[3.6,-.58,.42]);
   plot.label('Volatile',[0,-1.48,.2],'#dec9f7');
   plot.label('Nonvolatile',[3.51,-1.48,.2],'#dec9f7');
+  if (motion) {
+    const { index, progress } = motion;
+    if (index === 2) {
+      context.globalAlpha = 1 - progress;
+      plot.label('Draft A',[0,-.94,.45],'#ffd594');
+      context.globalAlpha = 1;
+    } else {
+      const [from, to] = index === 0 ? [-3.6, 0] : index === 1 ? [0, 3.6] : [3.6, 0];
+      plot.point([from + (to - from) * progress, 1.39, .4], '#ffd594', 6);
+    }
+  }
 }
 
+const MEMORY_GUIDE = [
+  ['A draft first lives in RAM', 'Write a draft', 'The editor sends a draft into RAM, which is used while the computer is running.'],
+  ['Saving puts a copy in secondary storage', 'Save a copy', 'The gold marker moves from RAM to storage. Both now hold the draft.'],
+  ['RAM loses its contents when power is removed', 'Switch off', 'The text in RAM fades as the computer switches off. The storage copy remains.'],
+  ['Opening the file loads it back into RAM', 'Open after restart', 'Follow the saved copy from storage back to RAM after the computer restarts.'],
+];
+
 function MemoryGuide11() {
-  const [step,choose]=useState(0);
-  const stages=['Write a draft','Save a copy','Switch off','Open after restart'];
-  const first={...MEMORY11_START,buffer:'Draft A'};
-  const second=memoryAction11(first,'save');
-  const off=memoryAction11(second,'power');
-  const loaded=memoryAction11(memoryAction11(off,'power'),'open');
-  const notes=['The processor works with the text in RAM. Storage is still empty.',
-    'Saving copies the draft to secondary storage. Both boxes now contain the text.',
-    'RAM loses its copy when the power goes off. The saved copy remains in storage.',
-    'After restart, opening the file loads the stored copy back into RAM.'];
-  return <Guide11 title="Trace a draft from the editor to storage"
-    description="Follow the same draft through writing, saving, switching off and reopening."
-    controls={stages.map((stage,i)=><button key={stage} type="button" aria-pressed={step===i} onClick={()=>choose(i)}>{stage}</button>)}
-    label="Worked editor, RAM and storage flow"
-    draw={(ctx,w,h,view)=>drawMemory11(ctx,w,h,view,[first,second,off,loaded][step],[0,1,-1,1][step])}>
-    <strong>{stages[step]}</strong><p>{notes[step]}</p>
-  </Guide11>;
+  const first = { ...MEMORY11_START, buffer: 'Draft A' };
+  const saved = memoryAction11(first, 'save');
+  const off = memoryAction11(saved, 'power');
+  const loaded = memoryAction11(memoryAction11(off, 'power'), 'open');
+  return <GuidedLesson steps={MEMORY_GUIDE} renderFrame={({ index, progress }) => {
+    const state = [first, saved, off, loaded][index];
+    return <GuidedScene label="A draft moves between an editor, RAM and secondary storage"
+      draw={(context, width, height) => drawMemory11(context, width, height, SIDE_CAMERA, state, [0, 1, -1, 1][index],
+        { index, progress })}
+      readings={[[ 'RAM', state.buffer ?? 'Empty'], ['Storage', state.saved ?? 'Empty'], ['Power', state.on ? 'On' : 'Off']]} />;
+  }} />;
 }
 
 function ComputerMemory11({lab}) {
@@ -11621,7 +11310,7 @@ function ComputerMemory11({lab}) {
     <li>Editing changes the copy in memory. Saving updates the stored copy.</li>
   </ul>} visual={<MemoryGuide11 />} experiment={<Workbench11 title="Run a save-and-restart test"
     inquiry="Type and save a draft. Make a second edit without saving. Switch off and on, then open the file and compare the two copies."
-    label="Rotatable model showing the editor, volatile memory and secondary storage"
+    planar label="Editor, volatile memory and secondary storage"
     draw={(ctx,w,h,view)=>drawMemory11(ctx,w,h,view,state,path)}
     legend="The green link marks the last transfer. The readouts show each copy independently."
     controls={<>
@@ -13730,7 +13419,7 @@ function vectorTotal11(distanceA,distanceB,angle) {
   return {dx,dy,x,y,length:Math.hypot(x,y)};
 }
 
-function drawVectorRoute11(context,width,height,view,{distanceA,distanceB,angle,stage=2}) {
+function drawVectorRoute11(context,width,height,view,{distanceA,distanceB,angle,stage=2,progress=1}) {
   const plot=mathPlane(context,width,height,view,7.45,5.45);
   const {dx,dy,x,y}=vectorTotal11(distanceA,distanceB,angle);
   const start=[-2.28,-1.22,.13];
@@ -13747,22 +13436,25 @@ function drawVectorRoute11(context,width,height,view,{distanceA,distanceB,angle,
     plot.point(end,'#fff2d2',4);
     plot.label('Finish',[end[0]+.26,end[1]+.37,.2]);
   }
-  if(stage>=2)arrow11(plot,start,end,'#a2ffd3');
+  if(stage>=2)arrow11(plot,start,start.map((value, axis) => value + (end[axis] - value) * progress),'#a2ffd3');
 }
 
+const VECTOR_ROUTE_GUIDE = [
+  ['Begin with a displacement east', 'Walk east', 'The blue arrow extends three metres to the right. Its head marks the end of the first leg.'],
+  ['Place the next vector at the first head', 'Walk north', 'The gold arrow extends four metres north. Its tail starts at the head of the blue arrow.'],
+  ['The resultant joins start to finish', 'Draw the resultant', 'The green arrow connects the start directly to the finish. Its length is 5 m while the two legs total 7 m.'],
+];
+
 function VectorRouteGuide11() {
-  const [stage,choose]=useState(0);
-  const names=['Walk 3 m east','Continue 4 m north','Read the resultant'];
-  const notes=['The blue arrow shows the first leg of the walk.',
-    'Start the second arrow at the end of the first. Its direction stays north.',
-    'The mint arrow joins the starting point to the finish. Its length is 5 m, while the path length is 7 m.'];
-  return <Guide11 title="Build the route head to tail"
-    description="Place the second displacement at the end of the first, then draw one arrow for their sum."
-    controls={names.map((name,i)=><button type="button" key={name} aria-pressed={i===stage} onClick={()=>choose(i)}>{name}</button>)}
-    label="Worked 3–4–5 displacement triangle"
-    draw={(ctx,w,h,view)=>drawVectorRoute11(ctx,w,h,view,{distanceA:3,distanceB:4,angle:90,stage})}>
-    <strong>{names[stage]}</strong><p>{notes[stage]}</p>
-  </Guide11>;
+  return <GuidedLesson steps={VECTOR_ROUTE_GUIDE} renderFrame={({ index, progress }) => {
+    const distanceA = index === 0 ? 3 * progress : 3;
+    const distanceB = index === 0 ? 0 : index === 1 ? 4 * progress : 4;
+    return <GuidedScene label="Two growing displacement vectors form a three-four-five triangle"
+      draw={(context, width, height) => drawVectorRoute11(context, width, height, SIDE_CAMERA,
+        { distanceA, distanceB, angle: 90, stage: index, progress })}
+      readings={[[ 'Distance along route', (distanceA + distanceB).toFixed(2) + ' m'],
+        ...(index === 2 ? [['Resultant magnitude', (5 * progress).toFixed(2) + ' m']] : [])]} />;
+  }} />;
 }
 
 function VectorRoute11({lab}) {
@@ -13776,7 +13468,7 @@ function VectorRoute11({lab}) {
     <li>Distance adds the lengths of both legs. Displacement depends on their directions too.</li>
   </ul>} visual={<VectorRouteGuide11 />} experiment={<Workbench11 title="Turn the second leg until the arrows cancel"
     inquiry="Make both lengths equal, then set the angle to 180°. Compare the resultant with the total distance walked."
-    label="Rotatable vector route and parallelogram"
+    planar label="Vector route and parallelogram"
     draw={(ctx,w,h,view)=>drawVectorRoute11(ctx,w,h,view,state)}
     legend="Blue is the first leg, gold the second, and mint the resultant."
     controls={<>

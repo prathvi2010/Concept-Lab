@@ -12,21 +12,21 @@ function topic(number, name, description, rule, examples, question, answers, cor
 }
 
 const physics = [
-  topic(1, 'Coulomb force', 'Move two charges on a 3D track and measure the inverse-square relationship.', '|F| = k|q₁q₂|/r². Like charges repel and unlike charges attract.', [
+  topic(1, 'Coulomb force', 'Follow animated force vectors, then move two charges on a measurement track to test the inverse-square law.', '|F| = k|q₁q₂|/r². Like charges repel and unlike charges attract.', [
     ['+1 μC and +1 μC, 1 m apart', '9.0 mN, repulsive', 'Both charges are positive.'],
     ['+1 μC and −1 μC, 2 m apart', '2.25 mN, attractive', 'Twice the distance gives one quarter of the force magnitude.'],
     ['+1 μC and +1 μC, 3 m apart', '1.0 mN, repulsive', 'Three times the distance gives one ninth of the force magnitude.'],
   ], 'If the distance is halved, how does the force magnitude change?', ['It doubles', 'It quadruples', 'It halves'], 1),
-  topic(1, 'Electric field and Gauss’s law', 'Move charges through a 3D Gaussian sphere and compare local field with net flux.', 'Net flux through a closed surface equals its net enclosed charge divided by ε₀.', [
+  topic(1, 'Electric field and Gauss’s law', 'Follow a charge across a Gaussian surface, then measure how the local field and net flux respond.', 'Net flux through a closed surface equals its net enclosed charge divided by ε₀.', [
     ['One +q charge inside a sphere', '+q/ε₀', 'Positive net flux leaves the sphere.'],
     ['One +q charge outside a sphere', '0', 'The flux entering and leaving balances.'],
     ['A +q and a −q charge inside', '0', 'The enclosed charges sum to zero.'],
   ], 'Move a positive charge from the centre of the sphere to another point inside. What happens to its net flux?', ['It increases', 'It decreases', 'It stays the same'], 2),
-  topic(2, 'Parallel plate capacitance', 'Adjust 3D plates and compare capacitance, charge and voltage before and after disconnecting the battery.', 'For plates in air with negligible edge effects, C ≈ ε₀A/d.', [
+  topic(2, 'Parallel plate capacitance', 'Watch a dielectric slide between the plates and compare what stays fixed with the battery connected or disconnected.', 'For plates in air with negligible edge effects, C ≈ ε₀A/d.', [
     ['Plate area doubles; gap fixed', '2C', 'The capacitance scales with area.'],
     ['Plate gap doubles; area fixed', 'C/2', 'The capacitance is inversely proportional to the gap.'],
   ], 'What happens if both area and gap double?', ['Same capacitance', 'Four times the capacitance', 'Half the capacitance'], 0),
-  topic(3, 'Resistance and current', 'Rewire a 3D DC circuit and measure currents and voltages in series and parallel.', 'At fixed temperature an ohmic resistor obeys I = V/R.', [
+  topic(3, 'Resistance and current', 'Follow animated current through series and parallel paths, then rewire the circuit and measure both resistors.', 'At fixed temperature an ohmic resistor obeys I = V/R.', [
     ['6 V across 2 Ω', '3 A', 'Divide six volts by two ohms.'],
     ['6 V across 6 Ω', '1 A', 'Tripling the resistance gives one third of the current.'],
   ], 'What current flows through 4 Ω at 12 V?', ['2 A', '3 A', '8 A'], 1),
@@ -153,7 +153,7 @@ const biology = [
     ['Adenine exposed', 'Thymine pairs', 'This is the A–T base pair.'],
     ['Guanine exposed', 'Cytosine pairs', 'This is the G–C base pair.'],
   ], 'What pairs with cytosine?', ['Adenine', 'Guanine', 'Thymine'], 1),
-  topic(6, 'Hardy–Weinberg proportions', 'Change allele frequencies and compare Hardy–Weinberg predictions with a rotatable population sample.', 'Under Hardy–Weinberg assumptions, the expected genotype frequencies are p², 2pq and q².', [
+  topic(6, 'Hardy–Weinberg proportions', 'Watch genotype probabilities change with the allele pool, then compare them with a simulated sample.', 'Under Hardy–Weinberg assumptions, the expected genotype frequencies are p², 2pq and q².', [
     ['p = 0.5 and q = 0.5', '50% heterozygotes', '2 × 0.5 × 0.5 = 0.5.'],
     ['p = 0.8 and q = 0.2', '32% heterozygotes', '2 × 0.8 × 0.2 = 0.32.'],
   ], 'If q = 0.2, what fraction is expected to have two copies of the q allele?', ['4%', '20%', '32%'], 0),
@@ -165,7 +165,7 @@ const biology = [
     ['Lactic acid bacteria acting in milk', 'Milk acidifies', 'Lactic acid contributes to curd formation.'],
     ['Aerobic microbial flocs in secondary sewage treatment', 'Organic load decreases', 'Flocs consume part of the biodegradable organic material.'],
   ], 'What typically happens to biochemical oxygen demand during secondary sewage treatment?', ['It falls', 'It rises', 'It always stays constant'], 0),
-  topic(9, 'Size separation on a gel', 'Rotate a schematic 3D gel and compare fragment bands against a reference lane.', 'Under the same ordinary gel conditions, smaller linear DNA fragments tend to migrate farther than larger ones.', [
+  topic(9, 'Size separation on a gel', 'Watch fragments separate by size, then match sample bands to a reference lane.', 'Under the same ordinary gel conditions, smaller linear DNA fragments tend to migrate farther than larger ones.', [
     ['Compare a short fragment with a long fragment', 'Short fragment travels farther', 'Smaller fragments move more easily through the gel matrix.'],
     ['Compare two fragments of the same length and form', 'Similar migration distances', 'The model holds electrical and gel conditions constant.'],
   ], 'Which fragment is usually nearer the starting well?', ['Shorter fragment', 'Longer fragment', 'All fragments equally'], 1),
@@ -178,32 +178,32 @@ const biology = [
     ['Both species are limited by the same resource', 'Competition', 'Resource use by one reduces availability to the other.'],
     ['One animal consumes another', 'Predation', 'The consumer gains at the expense of its prey.'],
   ], 'Which interaction has two negative effects?', ['Mutualism', 'Competition', 'Predation'], 1),
-  topic(12, 'Energy through trophic levels', 'Rotate a 3D energy pyramid and test how transfer efficiency affects higher trophic levels.', 'With a 10% transfer assumption, each successive trophic level receives about one tenth of the previous level’s energy.', [
+  topic(12, 'Energy through trophic levels', 'Follow energy up a pyramid and test how transfer efficiency affects higher trophic levels.', 'With a 10% transfer assumption, each successive trophic level receives about one tenth of the previous level’s energy.', [
     ['Producers start at 1000 energy units; one transfer', '100 energy units', 'Multiply by 0.1 once.'],
     ['Producers start at 1000 energy units; two transfers', '10 energy units', 'Multiply by 0.1 twice.'],
   ], 'How much is available after three transfers from 1000 units?', ['1 unit', '10 units', '100 units'], 0),
-  topic(13, 'Conservation strategies', 'Rotate a model landscape, protect habitat patches and compare what remains with a stored seed collection.', 'In situ conservation protects species in their natural habitat. Ex situ conservation takes place outside that habitat.', [
+  topic(13, 'Conservation strategies', 'Spend five credits on habitat protection and seed banking, then test what survives a dry season or flood.', 'In situ conservation protects species in their natural habitat. Ex situ conservation takes place outside that habitat.', [
     ['Plants protected within a biosphere reserve', 'In situ', 'The organisms remain within their natural ecosystem.'],
     ['Seeds preserved in a seed bank', 'Ex situ', 'Seeds are held in a separate conservation facility.'],
   ], 'How is protection in a national park classified?', ['In situ', 'Ex situ', 'Both by definition'], 0),
 ];
 
 const mathematics = [
-  topic(1, 'Equivalence relations', 'Edit pairs in a 3D relation grid and find concrete counterexamples to the equivalence properties.', 'An equivalence relation is reflexive, symmetric and transitive.', [
+  topic(1, 'Equivalence relations', 'Fill an ordered-pair grid and find counterexamples to the equivalence properties.', 'An equivalence relation is reflexive, symmetric and transitive.', [
     ['a and b leave the same remainder on division by 3', 'Equivalence relation', 'Equality of remainders has all three properties.'],
     ['a ≤ b', 'Fails symmetry', '1 ≤ 2, but 2 ≤ 1 is false.'],
   ], 'Which property requires a to be related to itself?', ['Reflexivity', 'Symmetry', 'Transitivity'], 0),
-  topic(1, 'One-to-one and onto mappings', 'Rewire a 3D arrow diagram and check for collisions and unused targets.', 'One-to-one means distinct inputs have distinct images. Onto means every codomain element is reached.', [
+  topic(1, 'One-to-one and onto mappings', 'Rewire an arrow diagram and check for collisions and unused targets.', 'One-to-one means distinct inputs have distinct images. Onto means every codomain element is reached.', [
     ['{1, 2} → {a, b}. 1 ↦ a, 2 ↦ b', 'Bijective', 'Each output is reached exactly once.'],
     ['{1, 2} → {a, b, c}. 1 ↦ a, 2 ↦ b', 'One-to-one only', 'Distinct outputs are used and c is unused.'],
     ['{1, 2, 3} → {a, b}. 1 ↦ a, 2 ↦ a, 3 ↦ b', 'Onto only', 'Both outputs are reached and two inputs share a.'],
   ], 'Which term means both one-to-one and onto?', ['Reflexive', 'Bijective', 'Symmetric'], 1),
-  topic(2, 'Principal values of inverse sine', 'Trace shared sine heights on a rotatable unit circle and find the principal angle.', 'The principal range of arcsin is [−π/2, π/2].', [
+  topic(2, 'Principal values of inverse sine', 'Trace shared sine heights on a unit circle and find the principal angle.', 'The principal range of arcsin is [−π/2, π/2].', [
     ['arcsin(sin π/6)', 'π/6', 'π/6 is in the principal range.'],
     ['arcsin(sin 5π/6)', 'π/6', 'The sine values agree and π/6 is in range.'],
     ['arcsin(sin −π/4)', '−π/4', '−π/4 is in range.'],
   ], 'What is arcsin(sin 3π/4)?', ['π/4', '3π/4', '−π/4'], 0),
-  topic(3, 'Matrix multiplication', 'Edit matrix entries and rotate the highlighted row, column and product grid.', 'An m × n matrix can multiply an n × p matrix to produce an m × p matrix.', [
+  topic(3, 'Matrix multiplication', 'Edit matrix entries and see the selected row and column combine in the product grid.', 'An m × n matrix can multiply an n × p matrix to produce an m × p matrix.', [
     ['(2 × 3) times (3 × 4)', '2 × 4 result', 'The inner dimensions agree.'],
     ['(3 × 4) times (2 × 3)', 'Product undefined', 'The inner dimensions are 4 and 2.'],
   ], 'What are the dimensions of (3 × 2) times (2 × 1)?', ['2 × 2', '3 × 1', '3 × 2'], 1),

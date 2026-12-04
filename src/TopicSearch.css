@@ -1,53 +1,49 @@
-.topic-search {
-  margin: 26px 0;
-  color: #f6f3ff;
+.topic-search-box {
+  position: relative;
+  width: min(100%, 410px);
+  margin-top: 26px;
 }
 
 .topic-search-label {
   display: block;
-  margin-bottom: 9px;
-  color: #e7e2f5;
-  font-size: 15px;
+  margin-bottom: 8px;
+  color: #ddd3ec;
+  font-size: .875rem;
   font-weight: 700;
 }
 
 .topic-search-field {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 11px;
   min-height: 54px;
-  padding: 0 12px 0 17px;
-  border: 1px solid #5c5876;
-  border-radius: 13px;
-  background: #171c2a;
+  padding: 0 11px 0 15px;
+  border: 1px solid #574469;
+  border-radius: 12px;
+  background: #100c19ed;
+  transition: border-color .2s, box-shadow .2s;
 }
 
 .topic-search-field:focus-within {
-  border-color: #bca4ff;
-  outline: 2px solid #bca4ff;
-  outline-offset: 2px;
+  border-color: #c5a5fb;
+  box-shadow: 0 0 0 3px #b28af638;
 }
 
-.topic-search-field > svg {
-  flex: none;
-  width: 20px;
-  height: 20px;
-  color: #c8b4ff;
-}
+.topic-search-field > svg { flex: none; color: var(--accent); }
 
 .topic-search-field input {
   flex: 1;
   min-width: 0;
-  padding: 14px 0;
-  color: #faf8ff;
+  padding: 13px 0;
+  color: var(--text);
   background: transparent;
   border: 0;
   outline: 0;
-  font: inherit;
-  font-size: 16px;
+  font-size: 1rem;
 }
 
-.topic-search-field input::placeholder { color: #aeb2c5; }
+.topic-search-field input:focus-visible { outline: 0; }
+.topic-search-field input::placeholder { color: #b2a6c3; }
 .topic-search-field input::-webkit-search-cancel-button { display: none; }
 
 .topic-search-clear,
@@ -55,59 +51,64 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 36px;
-  padding: 6px 12px;
-  border: 1px solid #514567;
+  gap: 6px;
+  min-height: 38px;
+  padding: 6px 11px;
+  border: 1px solid #574469;
   border-radius: 8px;
-  color: #dacaff;
-  background: #282238;
-  font-size: 14px;
-  font-weight: 600;
+  color: #ded0f3;
+  background: #261b34;
+  font-size: .875rem;
+  font-weight: 700;
   text-decoration: none;
 }
 
 .topic-search-clear:hover,
-.topic-search-classes a:hover { background: #352c49; border-color: #ac91e8; }
-.topic-search :is(button, a):focus-visible { outline: 2px solid #c4aaff; outline-offset: 3px; }
+.topic-search-classes a:hover { background: #37254e; border-color: var(--accent); }
 
 .topic-search-feedback {
-  margin: 14px 0;
-  color: #c6c7d8;
-  font-size: 14px;
+  color: var(--muted);
+  font-size: .95rem;
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
+.topic-search-feedback:not(:empty) { margin-block: 26px 16px; }
+
 .topic-search-results {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 312px), 1fr));
-  gap: 12px;
-  margin: 14px 0 0;
-  padding: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 13px;
   list-style: none;
 }
 
 .topic-search-result {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   min-width: 0;
   padding: 20px;
-  border: 1px solid #384258;
-  border-radius: 14px;
-  background: linear-gradient(130deg, #1b2233, #141a29);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--surface);
 }
 
-.topic-search-result :is(h2, h3) {
-  margin: 4px 0;
-  font-family: 'Space Grotesk', sans-serif;
-  font-size: 22px;
-  line-height: 1.25;
+.topic-search-result h2 {
+  font: 700 1.35rem/1.2 var(--display-font);
+  letter-spacing: -.03em;
 }
 
-.topic-search-subject { color: #9adbd3; font-size: 13px; font-weight: 600; }
-.topic-search-description { margin: 8px 0; color: #c4c7d5; line-height: 1.55; }
-.topic-search-classes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.topic-search-subject { color: var(--card-accent, var(--accent)); font-size: .875rem; font-weight: 700; }
+.topic-search-description { margin-bottom: 12px; color: var(--muted); line-height: 1.55; }
+.topic-search-classes { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; }
 
-@media (max-width: 650px) {
-  .topic-search-field { gap: 8px; padding-left: 12px; }
-  .topic-search-result { padding: 16px; }
+@media (prefers-reduced-motion: no-preference) {
+  .topic-search-box { animation: enter-up .55s .11s var(--ease-out) both; }
+  .topic-search-result { animation: enter-up .32s var(--ease-out) both; }
+}
+
+@media (max-width: 540px) {
+  .topic-search-box { margin-top: 0; }
+  .topic-search-field { padding-left: 10px; gap: 7px; }
   .topic-search-classes a, .topic-search-clear { min-height: 44px; }
 }
